@@ -1432,10 +1432,17 @@ v1 提供可选的进程内每日备份：`backup.enabled=true` 时，进程在�
 
 ## 16.4 版本与回滚
 
-- 数据库 schema 版本由 Alembic 记录，镜像启动时自动迁移。
-- 迁移必须向后兼容一个版本，便于滚动回滚。
+- 当前 schema 由启动时 `create_all` 建立，Alembic 迁移尚未接入；升级前先备份。
+- 后续引入迁移时必须向后兼容一个版本，便于滚动回滚。
 - 备份文件名带 schema 版本，禁止用新版本备份恢复到旧版本。
 - 镜像 tag 使用不可变标签（如 git sha），不使用 `latest`。
+
+## 16.5 接入与 Grafana 示例
+
+- [`deploy/examples/README.md`](../deploy/examples/README.md)：Gitea Webhook、pull、
+  probe、Prometheus 抓取配置。
+- [`deploy/examples/grafana-dashboard.json`](../deploy/examples/grafana-dashboard.json)：
+  可直接导入的 Grafana Dashboard。
 
 ---
 
@@ -1503,8 +1510,8 @@ v1 范围为 Phase 1–6。每个阶段结束时系统可运行，不做“最�
 - [x] Helm Chart（Recreate、PVC、三端口）。
 - [x] NetworkPolicy 与 ServiceMonitor（默认关闭，按需启用）。
 - [x] 进程内备份与恢复流程。
-- [ ] Gitea Webhook、pull、probe 示例（文档已有，仓库缺示例文件）。
-- [ ] Grafana Dashboard 示例。
+- [x] Gitea Webhook、pull、probe 示例（`deploy/examples/README.md`）。
+- [x] Grafana Dashboard 示例（`deploy/examples/grafana-dashboard.json`）。
 - [x] 部署与运维文档。
 
 验收：在 RKE2 中部署，接入真实 Gitea Job 与至少一个探测目标。

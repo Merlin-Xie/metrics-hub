@@ -12,8 +12,8 @@ docker build -t registry.example.com/merlin/metrics-hub:0.1.0 .
 docker push registry.example.com/merlin/metrics-hub:0.1.0
 ```
 
-镜像内已经包含 `frontend/out` 静态 UI，运行命令是 `python -m app.main`，监听
-8080（管理 UI/API）、8081（接入）、9090（Prometheus）。
+镜像在构建阶段执行 `npm run build`，把静态导出复制到 `app/web`；运行命令是
+`python -m app.main`，监听 8080（管理 UI/API）、8081（接入）、9090（Prometheus）。
 
 首次构建会下载 Node 与 Python 依赖；生产环境建议在 CI 中构建并固定不可变 tag。
 
@@ -47,48 +47,57 @@ Receiver Token 存在 SQLite 中，不放进 Helm values。
 | `ingress.enabled` | `false` | 只建议暴露 hub 端口 |
 | `serviceMonitor.enabled` | `false` | 需要 Prometheus Operator CRD |
 | `networkPolicy.enabled` | `false` | 默认关闭，避免误阻断拉取/探测 |
+| `retention.eventDays` | `7` | 事件日志保留天数 |
+| `retention.payloadHours` | `24` | 原始 payload 置空时间 |
+| `retention.observationDays` | `7` | 观测记录保留天数 |
+| `backup.enabled` | `false` | 进程内每日备份 |
+| `backup.hour` | `3` | 备份小时（本地时间） |
+| `backup.retention` | `7` | 备份保留份数 |
 
 ## 3. 接入 Gitea
 
-1. 打开 `http://<hub>/receivers/new`，创建 receiver，选择 Push。
-2. 给 receiver 建一个 metric definition（例如 `build_duration_seconds`，
-   `value_path: $.duration_seconds`）。
-3. 在 Receiver 详情页复制 `Authorization: Bearer mh_...`。
+1. 打开 `http://<hub>/receivers/`，点“新建 Receiver”，选择 Push。
+2. 在详情页新建指标（例如 `build_duration_seconds`），在映射里把 value 指向
+   `$.duration_seconds`；完整字段见文档 §6 与
+   [`examples/README.md`](./examples/README.md)。
+3. 创建时保存 `Authorization: Bearer mh_...`（只显示一次）；之后可在详情页轮换。
 4. Gitea 仓库 Settings → Webhooks → Add webhook → Gitea：
    - Target URL：`http://<ingest-service>:8081/ingest/<receiver-slug>`
    - HTTP Method：POST
    - Authorization Header：粘贴上一步的 Header
    - Content Type：`application/json`
-5. 在 Receiver 详情页点“测试事件”，或让 Gitea 发一次真实 push，确认
-   `events_received` 增长。
+5. 在 Receiver 详情页点“发送测试事件”，或让 Gitea 发一次真实 push，确认
+   Event Viewer 出现 `accepted`。
 
 Receiver Token 长期有效，只在泄露/人员变动时轮换。轮换默认保留 24 小时宽限期：
 先创建新 Token、改 Gitea，再让旧 Token 过期。
 
 ## 4. 备份与恢复
 
-当前版本没有内置备份任务（Phase 5 范围）。在 PVC 上做在线备份：
+设置 `backup.enabled=true` 后，进程会在每天 `backup.hour`（默认 03:00）执行
+`VACUUM INTO`，保留 `backup.retention` 份，并在 `/api/v1/backup` 与设置页展示
+最近结果。也可以点“立即备份”或：
 
 ```bash
-kubectl exec -n ci deploy/metrics-hub -- \
-  python -c "import sqlite3, pathlib, datetime; p=pathlib.Path('/data/backups'); p.mkdir(exist_ok=True); dst=p/f'metrics-hub-{datetime.date.today()}-v3.sqlite'; c=sqlite3.connect('/data/metrics_hub.db'); c.execute('VACUUM INTO ?', (str(dst),)); c.close(); print(dst)"
+curl -fsS -X POST http://<hub>:8080/api/v1/backup
 ```
 
-然后把备份文件从 PVC 复制到对象存储/外部主机；不要用挂同一 RWO 卷的
-CronJob，Longhorn 跨节点挂载会失败。
+备份与主库同卷；如果数据库较大，给卷留出 `retention + 1` 倍空间，或改用独立的
+备份 PVC/对象存储。不要用挂同一 RWO 卷的 CronJob，Longhorn 跨节点挂载会失败。
 
 恢复：
 
 1. `kubectl scale deploy/metrics-hub -n ci --replicas=0`。
 2. 备份当前 `/data/metrics_hub.db`。
 3. 用备份文件覆盖主库，删除 `metrics_hub.db-wal`、`metrics_hub.db-shm`。
-4. 恢复副本数，等待 `/readyz` 通过。
+4. 恢复副本数，等待 `/healthz` 通过。
 5. 核对 `/metrics` 中的 `metrics_hub_up`、`metrics_hub_series`。
 
 ## 5. 升级与回滚
 
 - 镜像 tag 使用 git sha 或版本号，不使用 `latest`。
-- 启动时自动执行数据库迁移；迁移需向后兼容一个版本。
+- 当前版本启动时用 SQLAlchemy `create_all` 建表，尚未接入 Alembic；升级前先备份，
+  跨 schema 变更的迁移需在后续版本补 Alembic 脚本。
 - 回滚：`helm rollback metrics-hub <revision>`，再用旧镜像 tag。
 - 从新 schema 备份恢复到旧版本不受支持。
 
@@ -99,5 +108,5 @@ kubectl port-forward -n ci svc/metrics-hub 8080:8080
 curl -fsS http://127.0.0.1:8080/healthz
 curl -fsS http://127.0.0.1:8080/api/v1/status
 kubectl port-forward -n ci svc/metrics-hub-metrics 9090:9090
-curl -fsS http://127.0.0.1:9090/metrics | Select-String metrics_hub
+curl -fsS http://127.0.0.1:9090/metrics | grep metrics_hub
 ```

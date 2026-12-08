@@ -1428,10 +1428,17 @@ See §11.1. Acceptance points:
 
 ## 16.4 Versioning and Rollback
 
-- The schema version is tracked by Alembic and migrated on startup.
-- Migrations must be backward compatible with one previous version to allow rollback.
+- The current schema is created with `create_all` at startup; Alembic is not wired yet, so back up before upgrading.
+- Future migrations must be backward compatible with one previous version to allow rollback.
 - Backup filenames include the schema version; never restore a newer backup into an older binary.
 - Images use immutable tags (for example a git sha), never `latest`.
+
+## 16.5 Onboarding and Grafana Examples
+
+- [`deploy/examples/README.md`](../deploy/examples/README.md): Gitea webhook, pull,
+  probe, and Prometheus scrape examples.
+- [`deploy/examples/grafana-dashboard.json`](../deploy/examples/grafana-dashboard.json):
+  a ready-to-import Grafana dashboard.
 
 ---
 
@@ -1499,8 +1506,8 @@ Acceptance: a new receiver, mapping, and metric can be configured entirely throu
 - [x] Helm chart (Recreate, PVC, three ports).
 - [x] NetworkPolicy and ServiceMonitor (off by default, opt in).
 - [x] In-process backup and restore procedure.
-- [ ] Gitea webhook, pull, and probe example files (documented, not in the repo yet).
-- [ ] Grafana dashboard example.
+- [x] Gitea webhook, pull, and probe examples (`deploy/examples/README.md`).
+- [x] Grafana dashboard example (`deploy/examples/grafana-dashboard.json`).
 - [x] Deployment and operations documentation.
 
 Acceptance: deploy to RKE2, ingest real Gitea jobs, and monitor at least one probe target.
