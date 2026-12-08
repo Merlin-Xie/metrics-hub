@@ -8,7 +8,7 @@ Merlin Metrics Hub 是一个有状态、可配置的 Prometheus 指标接入层�
 
 **v0.1.0（Phase 1–6 已实现）**：FastAPI 后端、Next.js 静态 UI、SQLite 持久化、
 pull/probe、保留期清理、进程内备份、审计日志、历史事件重放与 Helm Chart 均可运行；
-后端 25 个测试通过，启动时由 Alembic 自动迁移。RKE2 实机验收与 Docker 镜像构建
+后端 26 个测试通过，启动时由 Alembic 自动迁移。RKE2 实机验收与 Docker 镜像构建
 仍需在具备 docker daemon / 集群的环境中完成。
 
 已知边界：
@@ -71,9 +71,103 @@ cd backend && .venv/bin/python -m pytest -q
 cd frontend && npm install && npm run build   # 产物在 frontend/out
 ```
 
-Docker 与 Helm 部署、Gitea/pull/probe 示例见
-[deploy/README.md](deploy/README.md) 和
-[deploy/examples/README.md](deploy/examples/README.md)。
+## Webhook 接入示例（Gitea）
+
+下面以 Gitea 的 `workflow_job` 事件为例，把一次 Job 的耗时写入
+`gitea_job_duration_seconds` 直方图。
+
+### 1. 创建 push Receiver
+
+在 WebUI 的 **数据源 → 新建数据源** 选择 `Push`，slug 填 `gitea-jobs`。
+创建成功后会显示一次性的 `mh_...` Token；平台只保存它的 SHA-256，
+关闭后无法再次查看，只能轮换。
+
+也可以在创建后从详情页复制完整 URL：
+
+```text
+http://<metrics-hub>:8081/ingest/gitea-jobs
+```
+
+### 2. 创建指标与 Mapping
+
+在 Receiver 详情页新建指标，类型 `histogram`，聚合 `cumulative`：
+
+```json
+{
+  "name": "gitea_job_duration_seconds",
+  "help": "Gitea workflow job duration",
+  "type": "histogram",
+  "aggregation": "cumulative",
+  "buckets": [30, 60, 120, 300, 600, 1800],
+  "mapping": {
+    "event_id": {"path": "$.workflow_job.id", "prefix": "gitea-job-"},
+    "timestamp": {"path": "$.workflow_job.completed_at", "format": "iso8601"},
+    "labels": [
+      {"name": "repository", "path": "$.repository.full_name", "max_length": 64},
+      {"name": "workflow", "path": "$.workflow_job.name", "max_length": 64},
+      {"name": "status", "path": "$.workflow_job.status", "max_length": 32}
+    ],
+    "value": {
+      "path": "$.workflow_job.completed_at",
+      "transform": {
+        "kind": "timestamp_diff",
+        "from": "$.workflow_job.started_at",
+        "unit": "seconds"
+      }
+    }
+  }
+}
+```
+
+`event_id` 用于幂等：同一个 `workflow_job.id` 在 7 天内重复投递只会接收一次。
+`timestamp_diff` 用完成时间减开始时间，`unit` 为 `seconds`。
+
+### 3. 配置 Gitea Webhook
+
+Gitea 仓库或组织设置 → Webhooks → Add Webhook → Gitea：
+
+| 字段 | 值 |
+|---|---|
+| Target URL | `http://<metrics-hub>:8081/ingest/gitea-jobs` |
+| HTTP Method | `POST` |
+| POST Content Type | `application/json` |
+| Authorization Header | `Bearer mh_...` |
+| Trigger On | Workflow Job（按需选择） |
+| Secret | 留空；平台用 Bearer Token，不校验 HMAC |
+
+保存后点击 **Test Delivery** 或让一个 Job 完成，事件会出现在 **事件** 页。
+成功返回 `202 accepted`；重复事件返回 `200 duplicate`；事件键相同但 payload
+不同返回 `409 idempotency_conflict`。
+
+### 4. 本地 curl 验证
+
+不经过 Gitea，也可以直接模拟一条事件：
+
+```bash
+curl -i -X POST 'http://127.0.0.1:8081/ingest/gitea-jobs' \
+  -H 'Authorization: Bearer mh_...' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "repository": {"full_name": "merlin/example"},
+    "workflow_job": {
+      "id": 1001,
+      "name": "build",
+      "status": "success",
+      "started_at": "2026-12-08T06:13:37.000Z",
+      "completed_at": "2026-12-08T06:14:01.000Z"
+    }
+  }'
+```
+
+然后在 Series 页查询 `gitea_job_duration_seconds`，或在指标出口确认：
+
+```bash
+curl -s http://127.0.0.1:9090/metrics | grep gitea_job_duration_seconds
+```
+
+更完整的 pull、probe、Prometheus 抓取与 Grafana 示例见
+[deploy/examples/README.md](deploy/examples/README.md)；Docker 与 Helm 部署见
+[deploy/README.md](deploy/README.md)。
 
 ## 许可证
 
