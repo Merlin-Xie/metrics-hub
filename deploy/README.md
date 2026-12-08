@@ -112,3 +112,6 @@ curl -fsS http://127.0.0.1:8080/api/v1/status
 kubectl port-forward -n ci svc/metrics-hub-metrics 9090:9090
 curl -fsS http://127.0.0.1:9090/metrics | grep metrics_hub
 ```
+
+让现有 Prometheus 抓取这个 Service 的完整步骤见
+[`examples/prometheus-scrape.md`](examples/prometheus-scrape.md)。

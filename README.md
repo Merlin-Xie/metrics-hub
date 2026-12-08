@@ -190,8 +190,9 @@ scrape_configs:
           - metrics-hub-metrics.monitoring.svc.cluster.local:9090
 ```
 
-默认 Service 名是 `<release>-metrics`，端口 9090。完整说明见
-[deploy/examples/README.md](deploy/examples/README.md#5-prometheus-抓取配置)。
+默认 Service 名是 `<release>-metrics`，端口 9090。完整的手动修改、selector/namespace
+排查与常见错误见
+[deploy/examples/prometheus-scrape.md](deploy/examples/prometheus-scrape.md)。
 
 pull、probe 与 Grafana 示例见
 [deploy/examples/README.md](deploy/examples/README.md)；Docker 与 Helm 部署见

@@ -113,6 +113,9 @@ URL；允许 RFC1918 与 ClusterIP。禁止重定向。
 
 ## 5. Prometheus 抓取配置
 
+完整的手动修改步骤、selector/namespace 排查和常见错误见
+[prometheus-scrape.md](./prometheus-scrape.md)。
+
 抓取配置属于 Prometheus，不属于 Metrics Hub 的 Pod。**不要用 init container
 去改 Prometheus 配置**：init container 只在 Pod 启动时跑一次，拿不到 Prometheus
 的配置卷，也会被 Operator/ConfigMap 重载覆盖。按环境选下面一种。
