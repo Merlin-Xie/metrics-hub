@@ -1,0 +1,309 @@
+"""Admin/management HTTP API."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from fastapi import APIRouter, Depends, Request
+from sqlalchemy import func, select
+
+from app.api.deps import hub, require_admin
+from app.core.errors import not_found, validation_failed
+from app.engine.mapper.mapper import MappingError
+from app.engine.state.runtime import ReceiverRuntime
+from app.schemas.admin import MetricCreate, MetricUpdate, ReceiverCreate, ReceiverUpdate
+from app.services import metric_service, preview_service, query_service, receiver_service
+from app.storage.models import EventJournal, EventObservation, MetricDefinition, Receiver
+
+router = APIRouter(prefix="/api/v1", dependencies=[Depends(require_admin)])
+
+
+def receiver_json(request: Request, row: Receiver) -> dict[str, Any]:
+    runtime: ReceiverRuntime | None = request.app.state.hub.registry.receivers_by_id.get(row.id)
+    definitions = [
+        definition
+        for definition in request.app.state.hub.registry.definitions_by_id.values()
+        if definition.receiver_id == row.id
+    ]
+    return {
+        "id": row.id,
+        "slug": row.slug,
+        "name": row.name,
+        "description": row.description,
+        "source_type": row.source_type,
+        "enabled": bool(row.enabled),
+        "auth_type": row.auth_type,
+        "token_prefix": row.token_prefix,
+        "token_created_at": row.token_created_at,
+        "token_last_used_at": row.token_last_used_at,
+        "previous_token_expires_at": row.previous_token_expires_at,
+        "content_type": row.content_type,
+        "source_config": row.source_config,
+        "last_event_at": runtime.last_event_at if runtime else None,
+        "definition_count": len(definitions),
+        "created_at": row.created_at,
+        "updated_at": row.updated_at,
+        "ingest_url": f"/ingest/{row.slug}",
+    }
+
+
+def definition_json(definition: MetricDefinition) -> dict[str, Any]:
+    return {
+        "id": definition.id,
+        "receiver_id": definition.receiver_id,
+        "name": definition.name,
+        "help": definition.help,
+        "type": definition.type,
+        "aggregation": definition.aggregation,
+        "window": definition.window,
+        "buckets": definition.buckets,
+        "mapping": definition.mapping_config,
+        "expose_last_event": bool(definition.expose_last_event),
+        "enabled": bool(definition.enabled),
+        "version": definition.version,
+        "created_at": definition.created_at,
+        "updated_at": definition.updated_at,
+    }
+
+
+@router.get("/receivers")
+async def list_receivers(request: Request) -> dict[str, Any]:
+    state = hub(request)
+    async with state.db.session() as session:
+        rows = await receiver_service.list_receivers(session)
+        return {"receivers": [receiver_json(request, row) for row in rows]}
+
+
+@router.post("/receivers", status_code=201)
+async def create_receiver(request: Request, body: ReceiverCreate) -> dict[str, Any]:
+    state = hub(request)
+    async with state.db.session() as session:
+        row, token = await receiver_service.create_receiver(session, state.registry, body.model_dump())
+        await session.commit()
+        payload = receiver_json(request, row)
+        payload["token"] = token
+        return payload
+
+
+@router.get("/receivers/{receiver_id}")
+async def get_receiver(request: Request, receiver_id: str) -> dict[str, Any]:
+    state = hub(request)
+    async with state.db.session() as session:
+        row = await receiver_service.get_receiver(session, receiver_id)
+        return receiver_json(request, row)
+
+
+@router.patch("/receivers/{receiver_id}")
+async def update_receiver(
+    request: Request, receiver_id: str, body: ReceiverUpdate
+) -> dict[str, Any]:
+    state = hub(request)
+    async with state.db.session() as session:
+        row = await receiver_service.update_receiver(
+            session, state.registry, receiver_id, body.model_dump(exclude_unset=True)
+        )
+        await session.commit()
+        return receiver_json(request, row)
+
+
+@router.delete("/receivers/{receiver_id}", status_code=204)
+async def delete_receiver(request: Request, receiver_id: str) -> None:
+    state = hub(request)
+    async with state.db.session() as session:
+        await receiver_service.delete_receiver(session, state.registry, state.collector, receiver_id)
+        await session.commit()
+
+
+@router.post("/receivers/{receiver_id}/rotate-token")
+async def rotate_token(
+    request: Request, receiver_id: str, body: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    state = hub(request)
+    body = body or {}
+    grace = int(body.get("grace_seconds", state.settings.token_default_grace_seconds))
+    async with state.db.session() as session:
+        row, token = await receiver_service.rotate_token(
+            session, state.registry, receiver_id, grace
+        )
+        await session.commit()
+        payload = receiver_json(request, row)
+        payload["token"] = token
+        payload["grace_seconds"] = grace
+        return payload
+
+
+@router.get("/metrics")
+async def list_metrics(request: Request, receiver_id: str | None = None) -> dict[str, Any]:
+    state = hub(request)
+    async with state.db.session() as session:
+        rows = await metric_service.list_definitions(session, receiver_id)
+        return {"metrics": [definition_json(row) for row in rows]}
+
+
+@router.post("/receivers/{receiver_id}/metrics", status_code=201)
+async def create_metric(
+    request: Request, receiver_id: str, body: MetricCreate
+) -> dict[str, Any]:
+    state = hub(request)
+    async with state.db.session() as session:
+        row = await metric_service.create_definition(
+            session, state.registry, receiver_id, body.model_dump()
+        )
+        await session.commit()
+        return definition_json(row)
+
+
+@router.post("/metrics/preview")
+async def preview_metric(request: Request, body: dict[str, Any]) -> dict[str, Any]:
+    mapping = body.get("mapping")
+    if not isinstance(mapping, dict):
+        raise validation_failed("mapping is required", field="mapping")
+    if "sample_payload" not in body:
+        raise validation_failed("sample_payload is required", field="sample_payload")
+    name = body.get("name") or "preview_metric"
+    type_ = body.get("type") or "gauge"
+    try:
+        return preview_service.preview_mapping(
+            mapping,
+            body["sample_payload"],
+            name=name,
+            type=type_,
+            buckets=body.get("buckets"),
+        )
+    except (MappingError, ValueError) as exc:
+        raise validation_failed(f"preview failed: {exc}") from exc
+
+
+@router.post("/receivers/{receiver_id}/test")
+async def test_receiver(
+    request: Request, receiver_id: str, body: dict[str, Any]
+) -> dict[str, Any]:
+    state = hub(request)
+    receiver = state.registry.receivers_by_id.get(receiver_id)
+    if receiver is None:
+        raise not_found("receiver_not_found", "receiver not found")
+    if "sample_payload" not in body:
+        raise validation_failed("sample_payload is required", field="sample_payload")
+    metric_id = body.get("metric_id")
+    if metric_id:
+        definition = state.registry.definitions_by_id.get(metric_id)
+        if definition is None or definition.receiver_id != receiver_id:
+            raise not_found("metric_not_found", "metric not found")
+        mapping = definition.mapping
+        name = definition.name
+        type_ = definition.type
+        buckets = list(definition.buckets or [])
+    else:
+        mapping = body.get("mapping")
+        if not isinstance(mapping, dict):
+            raise validation_failed("mapping is required", field="mapping")
+        name = body.get("name") or "test_metric"
+        type_ = body.get("type") or "gauge"
+        buckets = body.get("buckets")
+    try:
+        return preview_service.preview_mapping(
+            mapping,
+            body["sample_payload"],
+            name=name,
+            type=type_,
+            buckets=buckets,
+        )
+    except (MappingError, ValueError) as exc:
+        raise validation_failed(f"mapping failed: {exc}") from exc
+
+
+@router.patch("/metrics/{definition_id}")
+async def update_metric(
+    request: Request, definition_id: str, body: MetricUpdate
+) -> dict[str, Any]:
+    state = hub(request)
+    async with state.db.session() as session:
+        row = await metric_service.update_definition(
+            session,
+            state.registry,
+            state.collector,
+            definition_id,
+            body.model_dump(exclude_unset=True),
+        )
+        await session.commit()
+        return definition_json(row)
+
+
+@router.delete("/metrics/{definition_id}", status_code=204)
+async def delete_metric(request: Request, definition_id: str) -> None:
+    state = hub(request)
+    async with state.db.session() as session:
+        await metric_service.delete_definition(
+            session, state.registry, state.collector, definition_id
+        )
+        await session.commit()
+
+
+@router.get("/query")
+async def query_metric(request: Request) -> dict[str, Any]:
+    metric = request.query_params.get("metric")
+    if not metric:
+        raise validation_failed("metric query parameter is required", field="metric")
+    labels: dict[str, str] = {}
+    raw_labels = request.query_params.get("labels")
+    if raw_labels:
+        try:
+            parsed = json.loads(raw_labels)
+        except json.JSONDecodeError as exc:
+            raise validation_failed("labels must be a JSON object", field="labels") from exc
+        if not isinstance(parsed, dict):
+            raise validation_failed("labels must be a JSON object", field="labels")
+        labels = {str(key): str(value) for key, value in parsed.items()}
+    for item in request.query_params.getlist("label"):
+        if "=" in item:
+            key, value = item.split("=", 1)
+            labels[key] = value
+    start = request.query_params.get("start")
+    end = request.query_params.get("end")
+    return query_service.query_series(
+        request.app.state.hub,
+        metric,
+        labels=labels or None,
+        start=int(start) if start else None,
+        end=int(end) if end else None,
+    )
+
+
+@router.post("/rebuild")
+async def rebuild(request: Request, body: dict[str, Any] | None = None) -> dict[str, Any]:
+    body = body or {}
+    job = await query_service.start_rebuild(request.app.state.hub, body.get("metric"))
+    return {key: value for key, value in job.items() if key != "task"}
+
+
+@router.get("/rebuild/{job_id}")
+async def rebuild_status(request: Request, job_id: str) -> dict[str, Any]:
+    job = request.app.state.hub.rebuild_jobs.get(job_id)
+    if job is None:
+        raise validation_failed("rebuild job not found", field="job_id")
+    return {key: value for key, value in job.items() if key != "task"}
+
+
+@router.get("/status")
+async def status(request: Request) -> dict[str, Any]:
+    state = hub(request)
+    async with state.db.session() as session:
+        receivers = (await session.execute(select(func.count()).select_from(Receiver))).scalar_one()
+        definitions = (
+            await session.execute(select(func.count()).select_from(MetricDefinition))
+        ).scalar_one()
+        journal = (await session.execute(select(func.count()).select_from(EventJournal))).scalar_one()
+        observations = (
+            await session.execute(select(func.count()).select_from(EventObservation))
+        ).scalar_one()
+    return {
+        "version": state.settings.version,
+        "revision": state.settings.revision,
+        "uptime_seconds": round(state.uptime_seconds(), 3),
+        "receivers": receivers,
+        "metric_definitions": definitions,
+        "event_journal": journal,
+        "event_observations": observations,
+        "database": str(state.db.path),
+    }
