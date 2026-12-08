@@ -1,0 +1,18 @@
+apiVersion: v2
+name: metrics-hub
+description: Self-hosted Prometheus metrics middleware for Merlin CI
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+keywords:
+  - prometheus
+  - metrics
+  - gitea
+  - ci
+home: https://github.com/merlin/metrics-open-platform
+sources:
+  - https://github.com/merlin/metrics-open-platform
+maintainers:
+  - name: Merlin Platform
+annotations:
+  category: Monitoring

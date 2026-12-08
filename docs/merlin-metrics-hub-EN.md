@@ -1292,11 +1292,11 @@ See §5.5. In addition:
 
 | Resource | Request | Limit |
 |---|---:|---:|
-| CPU | 100m | 500m |
-| Memory | 128Mi | 512Mi |
+| CPU | 100m | 1 |
+| Memory | 256Mi | 1Gi |
 | Storage | 1Gi PVC | — |
 
-The frontend is static at runtime, so 512Mi is sufficient for the target workload. These are initial targets, not measured guarantees.
+The frontend is static at runtime. These are the Helm Chart defaults, not measured guarantees; the memory limit is sized for 50k series.
 
 ## 15.2 Target Capacity
 
@@ -1309,6 +1309,12 @@ For "small numbers of job, runner, and service health events":
 - Event journal: ≤ 100k rows (7-day retention).
 
 Beyond this, evaluate SQLite write throughput and observation growth before adding batching or external storage.
+
+Measured on 2026-12-08 (Windows dev machine, one process, `scripts/load_test.py`):
+10,000 series across 2 metrics with concurrency 16 took 38.4 s to ingest (about
+260 events/s; p50/p95/p99 = 58/119/142 ms); `/metrics` scraped in 18 ms and
+528 KB. This is a regression observation, not a production SLA; re-measure on
+the real node after deployment.
 
 ## 15.3 Optimizations
 
@@ -1343,33 +1349,53 @@ deploy/helm/metrics-hub/
     └── _helpers.tpl
 ```
 
-Key values:
+Key values (`deploy/helm/metrics-hub/values.yaml`):
 
 ```yaml
 replicaCount: 1
-strategy: Recreate
-ports:
-  hub: 8080
-  ingest: 8081
-  metrics: 9090
+image:
+  repository: registry.example.com/merlin/metrics-hub
+  tag: ""                      # Chart.appVersion by default; use immutable tags
+service:
+  hubPort: 8080
+  ingestPort: 8081
+  metricsPort: 9090
 persistence:
-  size: 1Gi
-  storageClass: ssd
-backup:
   enabled: true
-  schedule: "0 3 * * *"
-  retention: 7
+  size: 1Gi
+  storageClass: ""             # empty means the cluster default
+  accessMode: ReadWriteOnce
+ingress:
+  enabled: false               # expose hub only; keep ingest cluster-internal
+serviceMonitor:
+  enabled: false               # requires Prometheus Operator CRDs
+networkPolicy:
+  enabled: false               # narrow to the Git server / monitoring namespaces
 ```
+
+- The Deployment is fixed to `strategy: Recreate` with a `ReadWriteOnce` PVC;
+  multiple replicas are not supported.
+- The image is built from the repository-root `Dockerfile`: a Node stage produces
+  `frontend/out`, the Python stage runs `pip install .`, copies the static files
+  to `app/web`, and starts `python -m app.main`.
+- The management API has no application-level auth by default; set
+  `hub.adminToken` or `hub.existingAdminSecret` to require Bearer auth when the
+  hub is reachable from an untrusted network.
+- Receiver tokens live in SQLite, not in Helm values. Only the Git server should
+  reach the ingest port.
+- The backup job is not built in yet (Phase 5); `deploy/README.md` documents a
+  manual `VACUUM INTO` backup and restore procedure on the PVC.
 
 No Kubernetes Operator is required in v1.
 
 ## 16.2 Backup and Restore
 
-Use SQLite online backup (`VACUUM INTO` or the Backup API) inside the process:
+v1 does not ship a scheduled backup job yet (Phase 5). Until it does, run this
+manually:
 
-- Once per day, written to `backups/` on the PVC.
+- Once per day, use SQLite online backup (`VACUUM INTO`) into `backups/` on the PVC.
 - The filename includes the date and schema version: `metrics-hub-20261208-v3.sqlite`.
-- Keep the last 7 files and update the timestamp metric on success.
+- Keep the last 7 files.
 - Run `PRAGMA integrity_check` after each backup.
 - Backups share the volume with the main database, so size it for 7 copies; use a separate backup PVC or object storage when the database grows quickly.
 - Do not use a CronJob mounting the same RWO volume: Longhorn cannot attach it across nodes and it competes with the running Pod.

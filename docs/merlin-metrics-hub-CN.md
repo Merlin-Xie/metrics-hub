@@ -1303,11 +1303,11 @@ GET /healthz       存活检查
 
 | 资源 | Request | Limit |
 |---|---:|---:|
-| CPU | 100m | 500m |
-| Memory | 128Mi | 512Mi |
+| CPU | 100m | 1 |
+| Memory | 256Mi | 1Gi |
 | Storage | 1Gi PVC | — |
 
-前端为静态资源，运行期无 Node 进程，因此 512Mi 上限对目标负载足够。以上为初始预算，不是实测承诺。
+前端为静态资源，运行期无 Node 进程。以上是 Helm Chart 的初始值，不是实测承诺；内存上限按 5 万系列预留。
 
 ## 15.2 目标容量
 
@@ -1320,6 +1320,11 @@ GET /healthz       存活检查
 - 事件日志：≤ 10 万行（7 天保留）。
 
 超过上述规模时，先评估 SQLite 写入与观测表增长，再决定是否引入批量写入或外部存储。
+
+2026-12-08 实测（Windows 开发机，单进程，`scripts/load_test.py`）：10,000 个系列、2 个
+metric、并发 16，写入耗时 38.4 秒（约 260 events/s，p50/p95/p99 =
+58/119/142 ms），`/metrics` 抓取 18 ms、528 KB。该结果只用于回归观察，不是生产
+SLA；生产部署后应在目标节点复测。
 
 ## 15.3 优化方向
 
@@ -1354,33 +1359,48 @@ deploy/helm/metrics-hub/
     └── _helpers.tpl
 ```
 
-关键配置：
+关键配置（`deploy/helm/metrics-hub/values.yaml`）：
 
 ```yaml
 replicaCount: 1
-strategy: Recreate
-ports:
-  hub: 8080
-  ingest: 8081
-  metrics: 9090
+image:
+  repository: registry.example.com/merlin/metrics-hub
+  tag: ""                      # 默认 Chart.appVersion；生产用不可变 tag
+service:
+  hubPort: 8080
+  ingestPort: 8081
+  metricsPort: 9090
 persistence:
-  size: 1Gi
-  storageClass: ssd
-backup:
   enabled: true
-  schedule: "0 3 * * *"
-  retention: 7
+  size: 1Gi
+  storageClass: ""             # 空表示集群默认 StorageClass
+  accessMode: ReadWriteOnce
+ingress:
+  enabled: false               # 只建议暴露 hub；ingest 保持集群内
+serviceMonitor:
+  enabled: false               # 需要 Prometheus Operator CRD
+networkPolicy:
+  enabled: false               # 启用后按 Git 服务器/监控命名空间收窄
 ```
+
+- Deployment 固定 `strategy: Recreate`，PVC 为 `ReadWriteOnce`，不允许多副本。
+- 镜像由仓库根目录的 `Dockerfile` 构建：Node 阶段生成 `frontend/out`，Python 阶段
+  执行 `pip install .` 并把静态文件复制到 `app/web`，运行 `python -m app.main`。
+- 管理 API 默认不做应用层认证；设置 `hub.adminToken` 或
+  `hub.existingAdminSecret` 后启用 Bearer 校验，供跨网络部署使用。
+- Receiver Token 存在 SQLite 中，不进入 Helm values；接入端口只对 Git 服务器开放。
+- 备份任务尚未内置（路线图 Phase 5），`deploy/README.md` 给出 PVC 上的在线
+  `VACUUM INTO` 备份与恢复步骤。
 
 第一版不需要 Kubernetes Operator。
 
 ## 16.2 备份与恢复
 
-使用 SQLite 在线备份（`VACUUM INTO` 或 Backup API）在进程内执行：
+当前 v1 尚未内置定时备份任务（路线图 Phase 5）。在自动化前，按以下策略手工执行：
 
-- 每日一次，写入 PVC 上的 `backups/` 目录。
+- 每日一次，用 SQLite 在线备份（`VACUUM INTO`）写入 PVC 上的 `backups/` 目录。
 - 文件名包含日期与 schema 版本：`metrics-hub-20261208-v3.sqlite`。
-- 保留最近 7 份，成功后更新时间戳指标。
+- 保留最近 7 份。
 - 备份完成后执行 `PRAGMA integrity_check`。
 - 备份与主库同卷，容量需覆盖 7 份副本；数据库增长较快时，改用独立备份 PVC 或外部对象存储。
 - 不使用挂载同一 RWO 卷的 CronJob：Longhorn 上跨节点挂载会失败，且与主 Pod 争抢卷。

@@ -1,0 +1,34 @@
+# syntax=docker/dockerfile:1.7
+
+FROM node:24-alpine AS web
+WORKDIR /build/frontend
+ENV NEXT_TELEMETRY_DISABLED=1
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend/ ./
+RUN npm run build
+
+FROM python:3.13-slim AS runtime
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    MH_DATA_DIR=/data
+
+WORKDIR /app
+RUN groupadd --gid 10001 app \
+    && useradd --uid 10001 --gid 10001 --create-home --shell /usr/sbin/nologin app
+
+COPY backend/pyproject.toml backend/README.md ./
+COPY backend/app ./app
+RUN pip install --no-cache-dir .
+COPY --from=web /build/frontend/out ./app/web
+
+RUN mkdir -p /data && chown -R app:app /data
+USER 10001:10001
+
+EXPOSE 8080 8081 9090
+VOLUME ["/data"]
+HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
+  CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=2).read()"]
+
+CMD ["python", "-m", "app.main"]

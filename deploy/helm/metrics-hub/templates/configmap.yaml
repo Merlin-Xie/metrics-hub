@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "metrics-hub.fullname" . }}
+  labels:
+    {{- include "metrics-hub.labels" . | nindent 4 }}
+data:
+  MH_DATA_DIR: /data
+  MH_LOG_LEVEL: {{ .Values.hub.logLevel | quote }}
+  MH_DEBUG: {{ .Values.hub.debug | quote }}
+  MH_BODY_LIMIT_BYTES: {{ .Values.hub.bodyLimitBytes | quote }}
+  MH_MAX_OBSERVATIONS_PER_EVENT: {{ .Values.hub.maxObservationsPerEvent | quote }}
+  MH_MAX_SERIES_PER_METRIC: {{ .Values.hub.maxSeriesPerMetric | quote }}
+  MH_MAX_SERIES_GLOBAL: {{ .Values.hub.maxSeriesGlobal | quote }}
+  MH_MAX_LABELS_PER_METRIC: {{ .Values.hub.maxLabelsPerMetric | quote }}
+  MH_MAX_LABEL_LENGTH: {{ .Values.hub.maxLabelLength | quote }}
