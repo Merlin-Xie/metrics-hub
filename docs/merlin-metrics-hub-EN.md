@@ -1152,7 +1152,8 @@ This is the most useful troubleshooting page and outranks any chart page in prio
 
 - Read-only view of retention, rate limits, probe concurrency, and backup schedule (change via values.yaml and restart).
 - Database status, migration version, build version.
-- Audit log query.
+- Backup status and a "Back up now" button (`GET/POST /api/v1/backup`).
+- Audit log query is not implemented; rely on Kubernetes audit and reverse-proxy access logs for now.
 
 ---
 
@@ -1180,6 +1181,8 @@ This is the most useful troubleshooting page and outranks any chart page in prio
 | GET | `/api/v1/query` | Current series query; `metric`, `labels`, `start`, `end` |
 | GET | `/api/v1/events` | Event query; `receiver_id`, `status`, `limit` |
 | GET | `/api/v1/status` | Runtime status, counts, source summary |
+| GET | `/api/v1/backup` | Backup schedule and last result |
+| POST | `/api/v1/backup` | Run one `VACUUM INTO` backup now |
 | POST | `/api/v1/rebuild` | Start a rebuild job |
 | GET | `/api/v1/rebuild/{job_id}` | Rebuild job status |
 | GET | `/healthz` | Health check (all three listeners) |
@@ -1230,7 +1233,7 @@ All errors share one shape:
 
 - Path prefix `/api/v1`; breaking changes bump the major version.
 - Metrics use the Prometheus text format; no private protocol.
-- The management API has no authentication; see §14 for the security boundary.
+- The management API has no application-layer authentication by default; setting `MH_ADMIN_TOKEN` requires `Authorization: Bearer`. See §14 for the security boundary.
 
 ---
 
@@ -1383,20 +1386,24 @@ networkPolicy:
   hub is reachable from an untrusted network.
 - Receiver tokens live in SQLite, not in Helm values. Only the Git server should
   reach the ingest port.
-- The backup job is not built in yet (Phase 5); `deploy/README.md` documents a
-  manual `VACUUM INTO` backup and restore procedure on the PVC.
+- Backups are an optional in-process daily job (`backup.enabled`), also triggerable
+  from the UI/API; `deploy/README.md` documents the `VACUUM INTO` procedure on the PVC.
 
 No Kubernetes Operator is required in v1.
 
 ## 16.2 Backup and Restore
 
-v1 does not ship a scheduled backup job yet (Phase 5). Until it does, run this
-manually:
+v1 ships an optional in-process daily backup. With `backup.enabled=true`, the
+process runs a SQLite online backup (`VACUUM INTO`) into `backups/` on the PVC at
+local time `backup.hour` (default 03:00); the settings page or
+`POST /api/v1/backup` can trigger one manually. It is off by default because
+backups share the volume with the main database.
 
-- Once per day, use SQLite online backup (`VACUUM INTO`) into `backups/` on the PVC.
-- The filename includes the date and schema version: `metrics-hub-20261208-v3.sqlite`.
-- Keep the last 7 files.
-- Run `PRAGMA integrity_check` after each backup.
+- The filename includes the date and schema version: `metrics-hub-20261208-v1.sqlite`.
+- Keep the last `backup.retention` files (default 7).
+- Run `PRAGMA integrity_check` after each backup; on failure keep the main database,
+  record the error and expose it through `/api/v1/backup` and
+  `metrics_hub_backup_last_success_timestamp_seconds`.
 - Backups share the volume with the main database, so size it for 7 copies; use a separate backup PVC or object storage when the database grows quickly.
 - Do not use a CronJob mounting the same RWO volume: Longhorn cannot attach it across nodes and it competes with the running Pod.
 - For off-site copies, pull from the PVC with an external job or sync to object storage.
@@ -1434,67 +1441,67 @@ v1 covers Phases 1–6. Each phase leaves the system runnable; there is no big-b
 
 ## Phase 1: Core Path
 
-- [ ] Single-process skeleton with three listeners.
-- [ ] SQLite + Alembic.
-- [ ] Receiver CRUD (push only at first).
-- [ ] Metric definition CRUD.
-- [ ] JSONPath mapping and validation.
-- [ ] Gauge + counter.
-- [ ] Custom Collector and `/metrics`.
-- [ ] Bearer token auth.
+- [x] Single-process skeleton with three listeners.
+- [x] SQLite schema (startup `create_all`; Alembic not wired yet).
+- [x] Receiver CRUD (push/pull/probe).
+- [x] Metric definition CRUD.
+- [x] JSONPath mapping and validation.
+- [x] Gauge + counter.
+- [x] Custom Collector and `/metrics`.
+- [x] Bearer token auth.
 
 Acceptance: create a receiver, send JSON, and see correct metrics from `curl :9090/metrics`.
 
 ## Phase 2: Reliability and State
 
-- [ ] Event keys and deduplication (unique index).
-- [ ] `event_journal` + `event_observations`.
-- [ ] `metric_state` persistence and startup recovery.
-- [ ] Ordering and stale events.
-- [ ] Retention and cleanup.
-- [ ] `ingest_errors` and audit records.
+- [x] Event keys and deduplication (unique index).
+- [x] `event_journal` + `event_observations`.
+- [x] `metric_state` persistence and startup recovery.
+- [x] Ordering and stale events.
+- [x] Retention and cleanup.
+- [x] `ingest_errors`; [ ] audit records (later).
 
 Acceptance: duplicates do not double count; counters and state survive a restart; out-of-order events do not overwrite newer values.
 
 ## Phase 3: Windows and Histograms
 
-- [ ] Histogram (buckets, sum, count, `_created`).
-- [ ] 1h / 24h / 7d windows.
-- [ ] Window rebuild from observations at startup.
-- [ ] Last-event-timestamp metrics.
-- [ ] Cardinality limits and truncation.
+- [x] Histogram (buckets, sum, count; `_created` not emitted yet).
+- [x] 1h / 24h / 7d windows.
+- [x] Window rebuild from observations at startup.
+- [x] Last-event-timestamp metrics.
+- [x] Cardinality limits and truncation.
 
 Acceptance: window values survive restarts and agree with `increase(counter[7d])` within tolerance.
 
 ## Phase 4: pull and probe
 
-- [ ] Pull scheduler with backoff.
-- [ ] Probe scheduler and `probe_*` metrics.
-- [ ] `probe_state` persistence.
-- [ ] SSRF validation and outbound limits.
-- [ ] Self-metrics (`metrics_hub_*`).
+- [x] Pull scheduler with backoff.
+- [x] Probe scheduler and `probe_*` metrics.
+- [x] `probe_state` persistence.
+- [x] SSRF validation and outbound limits.
+- [x] Self-metrics (`metrics_hub_*`).
 
 Acceptance: one pull target and one probe target produce stable metrics; an invalid target is rejected on save.
 
 ## Phase 5: WebUI
 
-- [ ] Static export served by FastAPI.
-- [ ] Dashboard.
-- [ ] Receiver management for all three types.
-- [ ] Metric Builder and mapping editor.
-- [ ] Series Explorer.
-- [ ] Event Viewer and preview.
+- [x] Static export served by FastAPI.
+- [x] Dashboard.
+- [x] Receiver management for all three types.
+- [x] Metric Builder and mapping editor.
+- [x] Series Explorer.
+- [x] Event Viewer; [ ] replay a historical event as preview.
 
 Acceptance: a new receiver, mapping, and metric can be configured entirely through the UI.
 
 ## Phase 6: Deployment and Docs
 
-- [ ] Helm chart (Recreate, PVC, three ports).
-- [ ] NetworkPolicy and ServiceMonitor.
-- [ ] In-process backup and restore procedure.
-- [ ] Gitea webhook, pull, and probe examples.
+- [x] Helm chart (Recreate, PVC, three ports).
+- [x] NetworkPolicy and ServiceMonitor (off by default, opt in).
+- [x] In-process backup and restore procedure.
+- [ ] Gitea webhook, pull, and probe example files (documented, not in the repo yet).
 - [ ] Grafana dashboard example.
-- [ ] Deployment and operations documentation.
+- [x] Deployment and operations documentation.
 
 Acceptance: deploy to RKE2, ingest real Gitea jobs, and monitor at least one probe target.
 

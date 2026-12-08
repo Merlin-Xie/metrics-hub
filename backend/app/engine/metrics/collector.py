@@ -224,7 +224,12 @@ class Collector:
 
     # ----------------------------------------------------------------- render
 
-    def render(self, registry: Registry, settings: Any | None = None) -> str:
+    def render(
+        self,
+        registry: Registry,
+        settings: Any | None = None,
+        backup: dict | None = None,
+    ) -> str:
         lines: list[str] = []
         if settings is not None:
             lines.append("# HELP metrics_hub_build_info Build information")
@@ -239,6 +244,24 @@ class Collector:
             lines.append("# HELP metrics_hub_up Process liveness")
             lines.append("# TYPE metrics_hub_up gauge")
             lines.append("metrics_hub_up 1")
+            if backup and backup.get("finished_at_ms") and not backup.get("error"):
+                lines.append(
+                    "# HELP metrics_hub_backup_last_success_timestamp_seconds "
+                    "Unix time of the last successful backup"
+                )
+                lines.append("# TYPE metrics_hub_backup_last_success_timestamp_seconds gauge")
+                lines.append(
+                    "metrics_hub_backup_last_success_timestamp_seconds "
+                    f"{_format(backup['finished_at_ms'] / 1000.0)}"
+                )
+                lines.append(
+                    "# HELP metrics_hub_backup_last_duration_seconds Duration of the last backup"
+                )
+                lines.append("# TYPE metrics_hub_backup_last_duration_seconds gauge")
+                lines.append(
+                    "metrics_hub_backup_last_duration_seconds "
+                    f"{_format(float(backup.get('duration_seconds', 0.0)))}"
+                )
 
         for definition in sorted(registry.definitions_by_id.values(), key=lambda d: d.name):
             if not definition.enabled:

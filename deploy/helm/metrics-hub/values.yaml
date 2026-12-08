@@ -102,6 +102,20 @@ hub:
   existingAdminSecret: ""
   extraEnv: []
 
+retention:
+  eventDays: 7
+  payloadHours: 24
+  observationDays: 7
+  errorDays: 7
+  cleanupIntervalSeconds: 600
+
+backup:
+  # Daily in-process `VACUUM INTO` on the same PVC. Keep disabled until the
+  # volume has room for retention+1 copies.
+  enabled: false
+  hour: 3
+  retention: 7
+
 serviceMonitor:
   enabled: false
   interval: 30s

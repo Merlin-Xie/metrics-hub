@@ -14,3 +14,11 @@ data:
   MH_MAX_SERIES_GLOBAL: {{ .Values.hub.maxSeriesGlobal | quote }}
   MH_MAX_LABELS_PER_METRIC: {{ .Values.hub.maxLabelsPerMetric | quote }}
   MH_MAX_LABEL_LENGTH: {{ .Values.hub.maxLabelLength | quote }}
+  MH_EVENT_RETENTION_DAYS: {{ .Values.retention.eventDays | quote }}
+  MH_PAYLOAD_RETENTION_HOURS: {{ .Values.retention.payloadHours | quote }}
+  MH_OBSERVATION_RETENTION_DAYS: {{ .Values.retention.observationDays | quote }}
+  MH_ERROR_RETENTION_DAYS: {{ .Values.retention.errorDays | quote }}
+  MH_CLEANUP_INTERVAL_SECONDS: {{ .Values.retention.cleanupIntervalSeconds | quote }}
+  MH_BACKUP_ENABLED: {{ .Values.backup.enabled | quote }}
+  MH_BACKUP_HOUR: {{ .Values.backup.hour | quote }}
+  MH_BACKUP_RETENTION: {{ .Values.backup.retention | quote }}

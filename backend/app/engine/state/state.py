@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 
 from sqlalchemy import select
@@ -11,6 +12,8 @@ from app.engine.metrics.collector import Collector
 from app.engine.sources.scheduler import SourceScheduler
 from app.engine.sources.types import ProbeResult
 from app.engine.state.runtime import Registry, now_ms
+from app.services.backup_service import BackupScheduler
+from app.services.cleanup_service import CleanupScheduler
 from app.storage.database import Database
 from app.storage.models import ProbeState
 
@@ -26,6 +29,11 @@ class AppState:
         self.pull_last_success: dict[str, int] = {}
         self.probe_results: dict[str, ProbeResult] = {}
         self.sources = SourceScheduler(self)
+        self.cleanup = CleanupScheduler(self)
+        self.backups = BackupScheduler(self)
+        self.backup_lock = asyncio.Lock()
+        self.last_backup: dict[str, object] | None = None
+        self.last_backup_date: str | None = None
 
     async def start(self) -> None:
         await self.db.connect()
@@ -46,8 +54,12 @@ class AppState:
                 for row in rows
             }
         await self.sources.start()
+        await self.cleanup.start()
+        await self.backups.start()
 
     async def stop(self) -> None:
+        await self.backups.stop()
+        await self.cleanup.stop()
         await self.sources.stop()
         await self.db.close()
 

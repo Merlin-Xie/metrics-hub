@@ -47,6 +47,10 @@ def payload_too_large() -> AppError:
     return AppError("payload_too_large", "request body exceeds the 1 MiB limit", status_code=413)
 
 
+def internal_error(code: str, message: str) -> AppError:
+    return AppError(code, message, status_code=500)
+
+
 def mapping_failed(message: str, details: list[dict[str, Any]] | None = None) -> AppError:
     return AppError("mapping_failed", message, status_code=422, details=details)
 

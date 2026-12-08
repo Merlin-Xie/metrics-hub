@@ -9,11 +9,19 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy import func, select
 
 from app.api.deps import hub, require_admin
-from app.core.errors import not_found, validation_failed
+from app.core.errors import internal_error, not_found, validation_failed
 from app.engine.mapper.mapper import MappingError
 from app.engine.state.runtime import ReceiverRuntime
 from app.schemas.admin import MetricCreate, MetricUpdate, ReceiverCreate, ReceiverUpdate
-from app.services import metric_service, probe_service, preview_service, pull_service, query_service, receiver_service
+from app.services import (
+    backup_service,
+    metric_service,
+    probe_service,
+    preview_service,
+    pull_service,
+    query_service,
+    receiver_service,
+)
 from app.storage.models import EventJournal, EventObservation, MetricDefinition, Receiver
 
 router = APIRouter(prefix="/api/v1", dependencies=[Depends(require_admin)])
@@ -368,6 +376,27 @@ async def list_events(request: Request) -> dict[str, Any]:
             for row in rows
         ]
     }
+
+
+@router.get("/backup")
+async def backup_status(request: Request) -> dict[str, Any]:
+    state = hub(request)
+    return {
+        "enabled": state.settings.backup_enabled,
+        "hour": state.settings.backup_hour,
+        "retention": state.settings.backup_retention,
+        "last": state.last_backup,
+        "next_hint": f"daily at {state.settings.backup_hour:02d}:00 local" if state.settings.backup_enabled else None,
+    }
+
+
+@router.post("/backup")
+async def backup_now(request: Request) -> dict[str, Any]:
+    state = hub(request)
+    try:
+        return await backup_service.run_backup(state)
+    except Exception as exc:  # noqa: BLE001 - surfaced as a stable API error
+        raise internal_error("backup_failed", str(exc)) from exc
 
 
 @router.get("/status")

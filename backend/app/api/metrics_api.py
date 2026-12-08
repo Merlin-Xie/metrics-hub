@@ -12,7 +12,7 @@ router = APIRouter()
 @router.get("/metrics")
 async def metrics(request: Request) -> Response:
     state = request.app.state.hub
-    body = state.collector.render(state.registry, state.settings)
+    body = state.collector.render(state.registry, state.settings, state.last_backup)
     body += render_source_metrics(state)
     return Response(
         content=body,

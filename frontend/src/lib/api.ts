@@ -163,6 +163,23 @@ export interface EventItem {
   observation_count: number;
 }
 
+export interface BackupInfo {
+  enabled: boolean;
+  hour: number;
+  retention: number;
+  last: {
+    path?: string;
+    size_bytes?: number;
+    integrity?: string;
+    pruned?: string[];
+    created_at?: string;
+    finished_at_ms?: number;
+    duration_seconds?: number;
+    error?: string;
+  } | null;
+  next_hint: string | null;
+}
+
 export interface RebuildJob {
   id: string;
   status: "running" | "completed" | "failed";
@@ -173,6 +190,8 @@ export interface RebuildJob {
 
 export const api = {
   status: () => request<HubStatus>("/status"),
+  backupStatus: () => request<BackupInfo>("/backup"),
+  backupNow: () => request<NonNullable<BackupInfo["last"]>>("/backup", { method: "POST" }),
   receivers: {
     list: () => request<{ receivers: Receiver[] }>("/receivers"),
     get: (id: string) => request<Receiver>(`/receivers/${id}`),

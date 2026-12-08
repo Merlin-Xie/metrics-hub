@@ -39,6 +39,16 @@ class Settings(BaseSettings):
     token_grace_seconds_default: int = 86400
     token_grace_seconds_max: int = 7 * 86400
 
+    event_retention_days: int = 7
+    payload_retention_hours: int = 24
+    observation_retention_days: int = 7
+    error_retention_days: int = 7
+    cleanup_interval_seconds: int = 600
+
+    backup_enabled: bool = False
+    backup_hour: int = 3
+    backup_retention: int = 7
+
     version: str = "0.1.0"
     revision: str = "dev"
 

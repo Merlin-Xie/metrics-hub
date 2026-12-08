@@ -1163,7 +1163,8 @@ M0 已实现：
 
 - 保留期、限流阈值、探测并发、备份计划的只读展示（修改需改 values.yaml 并重启）。
 - 数据库状态、迁移版本、构建版本。
-- 审计记录查询。
+- 备份状态与“立即备份”按钮（`GET/POST /api/v1/backup`）。
+- 审计记录查询尚未实现，当前依赖 Kubernetes 审计与反向代理访问日志。
 
 ---
 
@@ -1191,6 +1192,8 @@ M0 已实现：
 | GET | `/api/v1/query` | 当前序列查询，参数 `metric`、`labels`、`start`、`end` |
 | GET | `/api/v1/events` | 事件查询，参数 `receiver_id`、`status`、`limit` |
 | GET | `/api/v1/status` | 运行状态、计数、数据源摘要 |
+| GET | `/api/v1/backup` | 备份计划与最近一次结果 |
+| POST | `/api/v1/backup` | 立即执行一次 `VACUUM INTO` 备份 |
 | POST | `/api/v1/rebuild` | 启动重建任务 |
 | GET | `/api/v1/rebuild/{job_id}` | 查询重建任务 |
 | GET | `/healthz` | 健康检查（三个监听端口都提供） |
@@ -1241,7 +1244,7 @@ GET /healthz       存活检查
 
 - 路径前缀 `/api/v1`，破坏性变更递增主版本。
 - 指标输出遵循 Prometheus 文本格式，不新增私有协议。
-- 管理 API 无鉴权，安全边界见 §14。
+- 管理 API 默认不做应用层鉴权；设置 `MH_ADMIN_TOKEN` 后要求 `Authorization: Bearer`，安全边界见 §14。
 
 ---
 
@@ -1389,19 +1392,22 @@ networkPolicy:
 - 管理 API 默认不做应用层认证；设置 `hub.adminToken` 或
   `hub.existingAdminSecret` 后启用 Bearer 校验，供跨网络部署使用。
 - Receiver Token 存在 SQLite 中，不进入 Helm values；接入端口只对 Git 服务器开放。
-- 备份任务尚未内置（路线图 Phase 5），`deploy/README.md` 给出 PVC 上的在线
-  `VACUUM INTO` 备份与恢复步骤。
+- 备份为可选的进程内每日任务（`backup.enabled`），也可从 UI/API 手动触发；
+  `deploy/README.md` 给出 PVC 上的在线 `VACUUM INTO` 备份与恢复步骤。
 
 第一版不需要 Kubernetes Operator。
 
 ## 16.2 备份与恢复
 
-当前 v1 尚未内置定时备份任务（路线图 Phase 5）。在自动化前，按以下策略手工执行：
+v1 提供可选的进程内每日备份：`backup.enabled=true` 时，进程在本地时间
+`backup.hour`（默认 03:00）用 SQLite 在线备份（`VACUUM INTO`）写入 PVC 上的
+`backups/` 目录；也可以从设置页或 `POST /api/v1/backup` 手动触发。默认关闭，
+因为备份与主库同卷，需要为保留份数预留空间。
 
-- 每日一次，用 SQLite 在线备份（`VACUUM INTO`）写入 PVC 上的 `backups/` 目录。
-- 文件名包含日期与 schema 版本：`metrics-hub-20261208-v3.sqlite`。
-- 保留最近 7 份。
-- 备份完成后执行 `PRAGMA integrity_check`。
+- 文件名包含日期与 schema 版本：`metrics-hub-20261208-v1.sqlite`。
+- 保留最近 `backup.retention` 份（默认 7 份）。
+- 备份完成后执行 `PRAGMA integrity_check`；失败时保留主库、记录错误并暴露在
+  `/api/v1/backup` 与 `metrics_hub_backup_last_success_timestamp_seconds`。
 - 备份与主库同卷，容量需覆盖 7 份副本；数据库增长较快时，改用独立备份 PVC 或外部对象存储。
 - 不使用挂载同一 RWO 卷的 CronJob：Longhorn 上跨节点挂载会失败，且与主 Pod 争抢卷。
 - 如需异地备份，由外部任务从 PVC 拉取，或在 PVC 上再同步到对象存储。
@@ -1439,67 +1445,67 @@ v1 范围为 Phase 1–6。每个阶段结束时系统可运行，不做“最�
 
 ## Phase 1：核心链路
 
-- [ ] 单进程三监听骨架。
-- [ ] SQLite + Alembic。
-- [ ] Receiver CRUD（先只做 push）。
-- [ ] Metric Definition CRUD。
-- [ ] JSONPath 映射与校验。
-- [ ] Gauge + Counter。
-- [ ] 自定义 Collector 与 `/metrics`。
-- [ ] Bearer Token 鉴权。
+- [x] 单进程三监听骨架。
+- [x] SQLite schema（启动时 `create_all`；Alembic 尚未接入）。
+- [x] Receiver CRUD（push/pull/probe）。
+- [x] Metric Definition CRUD。
+- [x] JSONPath 映射与校验。
+- [x] Gauge + Counter。
+- [x] 自定义 Collector 与 `/metrics`。
+- [x] Bearer Token 鉴权。
 
 验收：创建 Receiver，发送 JSON，`curl :9090/metrics` 能看到正确指标。
 
 ## Phase 2：可靠性与状态
 
-- [ ] 事件键与去重（唯一索引）。
-- [ ] event_journal + event_observations。
-- [ ] metric_state 持久化与启动恢复。
-- [ ] 乱序处理与陈旧事件。
-- [ ] 保留期与清理任务。
-- [ ] ingest_errors 与审计记录。
+- [x] 事件键与去重（唯一索引）。
+- [x] event_journal + event_observations。
+- [x] metric_state 持久化与启动恢复。
+- [x] 乱序处理与陈旧事件。
+- [x] 保留期与清理任务。
+- [x] ingest_errors；[ ] 审计记录（后续版本）。
 
 验收：重复投递不重复计数；重启后计数与状态不变；乱序事件不覆盖新值。
 
 ## Phase 3：窗口与直方图
 
-- [ ] Histogram（桶、sum、count、`_created`）。
-- [ ] 1h / 24h / 7d 窗口。
-- [ ] 启动时从观测表重建窗口。
-- [ ] 最后事件时间指标。
-- [ ] 基数限制与截断策略。
+- [x] Histogram（桶、sum、count；`_created` 暂不输出）。
+- [x] 1h / 24h / 7d 窗口。
+- [x] 启动时从观测表重建窗口。
+- [x] 最后事件时间指标。
+- [x] 基数限制与截断策略。
 
 验收：窗口值在重启后保持；窗口值与 `increase(counter[7d])` 在允许误差内一致。
 
 ## Phase 4：pull 与 probe
 
-- [ ] pull 调度器与失败退避。
-- [ ] probe 调度器与 `probe_*` 指标。
-- [ ] probe_state 持久化。
-- [ ] SSRF 校验与出站限制。
-- [ ] 自身指标（`metrics_hub_*`）。
+- [x] pull 调度器与失败退避。
+- [x] probe 调度器与 `probe_*` 指标。
+- [x] probe_state 持久化。
+- [x] SSRF 校验与出站限制。
+- [x] 自身指标（`metrics_hub_*`）。
 
 验收：一个拉取目标和一个探测目标能稳定产出指标；非法目标在保存时被拒绝。
 
 ## Phase 5：WebUI
 
-- [ ] 静态导出与 FastAPI 托管。
-- [ ] Dashboard。
-- [ ] Receiver 管理（三种类型）。
-- [ ] Metric Builder 与映射编辑器。
-- [ ] Series Explorer。
-- [ ] Event Viewer 与预览。
+- [x] 静态导出与 FastAPI 托管。
+- [x] Dashboard。
+- [x] Receiver 管理（三种类型）。
+- [x] Metric Builder 与映射编辑器。
+- [x] Series Explorer。
+- [x] Event Viewer；[ ] 用历史事件重放预览。
 
 验收：不修改代码即可完成“新建 Receiver → 配映射 → 看到指标”。
 
 ## Phase 6：部署与文档
 
-- [ ] Helm Chart（Recreate、PVC、三端口）。
-- [ ] NetworkPolicy 与 ServiceMonitor。
-- [ ] 进程内备份与恢复流程。
-- [ ] Gitea Webhook、pull、probe 示例。
+- [x] Helm Chart（Recreate、PVC、三端口）。
+- [x] NetworkPolicy 与 ServiceMonitor（默认关闭，按需启用）。
+- [x] 进程内备份与恢复流程。
+- [ ] Gitea Webhook、pull、probe 示例（文档已有，仓库缺示例文件）。
 - [ ] Grafana Dashboard 示例。
-- [ ] 部署与运维文档。
+- [x] 部署与运维文档。
 
 验收：在 RKE2 中部署，接入真实 Gitea Job 与至少一个探测目标。
 
