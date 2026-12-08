@@ -6,7 +6,15 @@ Merlin Metrics Hub 是一个有状态、可配置的 Prometheus 指标接入层�
 
 ## 当前状态
 
-**设计阶段（v0.2.0）**：设计文档已定稿，`backend/`、`frontend/` 等目录尚未创建。
+**v0.1.0（Phase 1–6 已实现）**：FastAPI 后端、Next.js 静态 UI、SQLite 持久化、
+pull/probe、保留期清理、进程内备份与 Helm Chart 均可运行；后端 21 个测试通过。
+尚未接入 Alembic，审计日志、历史事件重放和 RKE2 实机验收仍待补。
+
+已知边界：
+
+- 管理面默认无应用层登录，依赖 K8s RBAC + NetworkPolicy + 端口拆分。
+- 单副本、`Recreate` + RWO 卷；不支持多副本热切换。
+- pull/probe 只访问集群内免鉴权 HTTP 端点。
 
 ## 文档
 
@@ -37,7 +45,34 @@ Merlin Metrics Hub 是一个有状态、可配置的 Prometheus 指标接入层�
 
 ## 快速开始
 
-尚未实现。开发顺序见 [docs/structure.md](docs/structure.md) 第 9 节。
+本地运行（Windows / Linux / macOS 通用）：
+
+```bash
+cd backend
+python -m venv .venv
+.venv/bin/pip install -e ".[dev]"     # Windows: .venv\Scripts\pip install -e ".[dev]"
+.venv/bin/python -m app.main           # Windows: .venv\Scripts\python -m app.main
+```
+
+默认监听：
+
+- `http://127.0.0.1:8080/`：管理 UI 与 `/api/v1/*`
+- `http://127.0.0.1:8081/ingest/{slug}`：Gitea / Runner 推送
+- `http://127.0.0.1:9090/metrics`：Prometheus 抓取
+
+数据默认写入 `backend/.data/metrics_hub.db`，可用 `MH_DATA_DIR` 修改；端口用
+`MH_HUB_PORT`、`MH_INGEST_PORT`、`MH_METRICS_PORT` 覆盖。
+
+测试与前端构建：
+
+```bash
+cd backend && .venv/bin/python -m pytest -q
+cd frontend && npm install && npm run build   # 产物在 frontend/out
+```
+
+Docker 与 Helm 部署、Gitea/pull/probe 示例见
+[deploy/README.md](deploy/README.md) 和
+[deploy/examples/README.md](deploy/examples/README.md)。
 
 ## 许可证
 
