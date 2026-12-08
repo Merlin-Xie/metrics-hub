@@ -20,6 +20,8 @@ RUN groupadd --gid 10001 app \
 
 COPY backend/pyproject.toml backend/README.md ./
 COPY backend/app ./app
+COPY backend/alembic.ini ./
+COPY backend/migrations ./migrations
 RUN pip install --no-cache-dir .
 COPY --from=web /build/frontend/out ./app/web
 

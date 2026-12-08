@@ -1428,8 +1428,8 @@ See §11.1. Acceptance points:
 
 ## 16.4 Versioning and Rollback
 
-- The current schema is created with `create_all` at startup; Alembic is not wired yet, so back up before upgrading.
-- Future migrations must be backward compatible with one previous version to allow rollback.
+- Startup runs Alembic `upgrade head`; a database created by the older `create_all` path is checked for completeness and stamped at head without losing data. Back up before upgrading.
+- Migrations must be backward compatible with one previous version to allow rollback.
 - Backup filenames include the schema version; never restore a newer backup into an older binary.
 - Images use immutable tags (for example a git sha), never `latest`.
 
@@ -1449,7 +1449,7 @@ v1 covers Phases 1–6. Each phase leaves the system runnable; there is no big-b
 ## Phase 1: Core Path
 
 - [x] Single-process skeleton with three listeners.
-- [x] SQLite schema (startup `create_all`; Alembic not wired yet).
+- [x] SQLite schema (Alembic migration at startup; legacy databases auto-stamped).
 - [x] Receiver CRUD (push/pull/probe).
 - [x] Metric definition CRUD.
 - [x] JSONPath mapping and validation.

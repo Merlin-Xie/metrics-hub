@@ -1432,8 +1432,9 @@ v1 提供可选的进程内每日备份：`backup.enabled=true` 时，进程在�
 
 ## 16.4 版本与回滚
 
-- 当前 schema 由启动时 `create_all` 建立，Alembic 迁移尚未接入；升级前先备份。
-- 后续引入迁移时必须向后兼容一个版本，便于滚动回滚。
+- 启动时自动执行 Alembic `upgrade head`；旧版本 `create_all` 建出的库会核对表完整性后
+  标记为当前 head，不丢数据。升级前仍先备份。
+- 迁移必须向后兼容一个版本，便于滚动回滚。
 - 备份文件名带 schema 版本，禁止用新版本备份恢复到旧版本。
 - 镜像 tag 使用不可变标签（如 git sha），不使用 `latest`。
 
@@ -1453,7 +1454,7 @@ v1 范围为 Phase 1–6。每个阶段结束时系统可运行，不做“最�
 ## Phase 1：核心链路
 
 - [x] 单进程三监听骨架。
-- [x] SQLite schema（启动时 `create_all`；Alembic 尚未接入）。
+- [x] SQLite schema（启动时 Alembic 自动迁移，旧库自动 stamp）。
 - [x] Receiver CRUD（push/pull/probe）。
 - [x] Metric Definition CRUD。
 - [x] JSONPath 映射与校验。

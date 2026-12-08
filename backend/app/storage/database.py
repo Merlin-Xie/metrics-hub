@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from app.storage.base import Base
+from app.storage.migrate import run_migrations
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +29,7 @@ class Database:
 
     async def connect(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        run_migrations(self.path)
         engine = create_async_engine(
             f"sqlite+aiosqlite:///{self.path.as_posix()}",
             echo=False,

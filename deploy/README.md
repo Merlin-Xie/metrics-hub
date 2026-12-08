@@ -96,10 +96,11 @@ curl -fsS -X POST http://<hub>:8080/api/v1/backup
 ## 5. 升级与回滚
 
 - 镜像 tag 使用 git sha 或版本号，不使用 `latest`。
-- 当前版本启动时用 SQLAlchemy `create_all` 建表，尚未接入 Alembic；升级前先备份，
-  跨 schema 变更的迁移需在后续版本补 Alembic 脚本。
+- 启动时执行 Alembic `upgrade head` 自动迁移；由旧版本 `create_all` 建出的数据库没有
+  `alembic_version` 时，会先核对表齐全再标记为当前 head，不丢数据。
+- 升级前仍然先备份；跨 schema 变更要从新 head 回滚到旧镜像时，用升级前的备份恢复，
+  不要直接把新库交给旧版本。
 - 回滚：`helm rollback metrics-hub <revision>`，再用旧镜像 tag。
-- 从新 schema 备份恢复到旧版本不受支持。
 
 ## 6. 验证
 

@@ -7,8 +7,8 @@ Merlin Metrics Hub 是一个有状态、可配置的 Prometheus 指标接入层�
 ## 当前状态
 
 **v0.1.0（Phase 1–6 已实现）**：FastAPI 后端、Next.js 静态 UI、SQLite 持久化、
-pull/probe、保留期清理、进程内备份与 Helm Chart 均可运行；后端 21 个测试通过。
-尚未接入 Alembic，审计日志、历史事件重放和 RKE2 实机验收仍待补。
+pull/probe、保留期清理、进程内备份与 Helm Chart 均可运行；后端 23 个测试通过，
+启动时由 Alembic 自动迁移。审计日志、历史事件重放和 RKE2 实机验收仍待补。
 
 已知边界：
 
