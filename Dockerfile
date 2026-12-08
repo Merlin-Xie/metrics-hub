@@ -3,7 +3,7 @@
 FROM registry.server.merlin.xin/library/node:24-alpine AS web
 WORKDIR /build/frontend
 ENV NEXT_TELEMETRY_DISABLED=1
-COPY frontend/package.json frontend/package-lock.json ./
+COPY frontend/package.json frontend/package-lock.json frontend/.npmrc ./
 RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
 RUN npm run build
