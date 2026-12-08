@@ -22,6 +22,10 @@ from app.storage.base import Base
 logger = logging.getLogger(__name__)
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
+INITIAL_REVISION = "fe428783a525"
+# Tables added after the first Alembic revision. A pre-Alembic database may not
+# have them, so stamp the initial revision and let upgrade create them.
+POST_INITIAL_TABLES = {"admin_audit"}
 
 
 def _table_names(connection: sqlite3.Connection) -> set[str]:
@@ -48,14 +52,19 @@ def run_migrations(database_file: Path) -> None:
     has_version = "alembic_version" in tables
 
     if tables and not has_version:
-        missing = expected - tables
+        missing = expected - tables - POST_INITIAL_TABLES
         if missing:
             raise RuntimeError(
                 "database has an unrecognised pre-Alembic schema; missing tables: "
                 + ", ".join(sorted(missing))
             )
-        command.stamp(config, "head")
-        logger.info("stamped legacy database %s at Alembic head", database_file)
+        if POST_INITIAL_TABLES - tables:
+            command.stamp(config, INITIAL_REVISION)
+            command.upgrade(config, "head")
+            logger.info("upgraded legacy database %s to Alembic head", database_file)
+        else:
+            command.stamp(config, "head")
+            logger.info("stamped legacy database %s at Alembic head", database_file)
         return
 
     command.upgrade(config, "head")

@@ -37,6 +37,21 @@ def test_fresh_database_is_created_by_migrations(data_dir):
     } <= tables
 
 
+def test_pre_alembic_database_missing_newer_tables_is_upgraded(data_dir):
+    database = data_dir / "older.db"
+    engine = create_engine(f"sqlite:///{database.as_posix()}")
+    Base.metadata.create_all(engine)
+    with engine.begin() as connection:
+        connection.exec_driver_sql("DROP TABLE admin_audit")
+    engine.dispose()
+
+    run_migrations(database)
+
+    assert "admin_audit" in _tables(database)
+    with sqlite3.connect(database) as connection:
+        assert connection.execute("SELECT version_num FROM alembic_version").fetchone() is not None
+
+
 def test_legacy_database_is_stamped_without_losing_data(data_dir):
     database = data_dir / "legacy.db"
     engine = create_engine(f"sqlite:///{database.as_posix()}")
