@@ -28,5 +28,6 @@ frontend/tsconfig.tsbuildinfo
 backend/app/web/
 .data-ui/
 .data-live/
+.ui-shots/
 .npm-cache/
 .pnpm-store/

@@ -63,6 +63,25 @@ def _backup_sync(db_path: Path, backup_dir: Path, retention: int) -> dict:
     }
 
 
+def latest_backup(backup_dir: Path) -> dict | None:
+    """Describe the newest backup after a restart, without re-running VACUUM."""
+    files = sorted(glob.glob(str(backup_dir / f"metrics-hub-*-v{SCHEMA_VERSION}.sqlite")))
+    if not files:
+        return None
+    path = Path(files[-1])
+    stat = path.stat()
+    return {
+        "path": str(path),
+        "size_bytes": stat.st_size,
+        "integrity": "not checked",
+        "pruned": [],
+        "created_at": datetime.fromtimestamp(stat.st_mtime).isoformat(timespec="seconds"),
+        "finished_at_ms": int(stat.st_mtime * 1000),
+        "duration_seconds": None,
+        "recovered": True,
+    }
+
+
 async def run_backup(state) -> dict:
     destination = state.settings.data_dir / "backups"
     async with state.backup_lock:
@@ -91,6 +110,8 @@ class BackupScheduler:
     async def start(self) -> None:
         self._running = True
         self.state.last_backup_date = self._today_existing()
+        if self.state.last_backup is None:
+            self.state.last_backup = latest_backup(self.state.settings.data_dir / "backups")
         self._task = asyncio.create_task(self._loop(), name="backup")
 
     async def stop(self) -> None:

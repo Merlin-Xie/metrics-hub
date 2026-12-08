@@ -192,6 +192,14 @@ async def list_metrics(request: Request, receiver_id: str | None = None) -> dict
         return {"metrics": [definition_json(row) for row in rows]}
 
 
+@router.get("/metrics/{definition_id}")
+async def get_metric(request: Request, definition_id: str) -> dict[str, Any]:
+    state = hub(request)
+    async with state.db.session() as session:
+        row = await metric_service.get_definition(session, definition_id)
+        return definition_json(row)
+
+
 @router.post("/receivers/{receiver_id}/metrics", status_code=201)
 async def create_metric(
     request: Request, receiver_id: str, body: MetricCreate

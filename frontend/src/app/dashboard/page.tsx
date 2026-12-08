@@ -74,9 +74,9 @@ export default function DashboardPage() {
             />
             <Stat label="当前序列" value={status?.series ?? 0} hint="内存中的权威状态" />
             <Stat
-              label="累计事件"
+              label="事件日志"
               value={status?.event_journal ?? 0}
-              hint={`观测 ${status?.event_observations ?? 0} 条`}
+              hint={`当前保留；观测 ${status?.event_observations ?? 0} 条`}
             />
           </div>
 

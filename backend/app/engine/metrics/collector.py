@@ -267,7 +267,7 @@ class Collector:
                 lines.append("# TYPE metrics_hub_backup_last_duration_seconds gauge")
                 lines.append(
                     "metrics_hub_backup_last_duration_seconds "
-                    f"{_format(float(backup.get('duration_seconds', 0.0)))}"
+                    f"{_format(float(backup.get('duration_seconds') or 0.0))}"
                 )
 
         for definition in sorted(registry.definitions_by_id.values(), key=lambda d: d.name):

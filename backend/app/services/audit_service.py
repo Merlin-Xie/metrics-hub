@@ -49,6 +49,10 @@ def _action(request: Request) -> str:
     path = request.url.path
     if path.endswith("/rotate-token"):
         return "rotate"
+    if path.endswith("/preview"):
+        return "preview"
+    if path.endswith("/test"):
+        return "test"
     if path.endswith("/pull"):
         return "pull"
     if path.endswith("/probe"):

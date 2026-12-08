@@ -139,7 +139,7 @@ export default function SettingsPage() {
                 {last?.size_bytes ? <span className="small muted"> · {formatBytes(last.size_bytes)}</span> : null}
               </dd>
               <dt>完整性</dt>
-              <dd>{last?.integrity ?? "—"}</dd>
+              <dd>{last?.integrity === "not checked" ? "未校验（重启后读取）" : (last?.integrity ?? "—")}</dd>
               <dt>文件</dt>
               <dd className="small muted mono">{last?.path ?? "—"}</dd>
             </dl>

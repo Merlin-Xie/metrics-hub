@@ -23,6 +23,17 @@ async def test_backup_creates_integrity_checked_copy(admin, hub):
     assert status["last"]["integrity"] == "ok"
 
 
+async def test_recovered_backup_without_duration_renders(hub):
+    # A backup discovered after restart has no in-process duration.
+    text = hub.collector.render(
+        hub.registry,
+        hub.settings,
+        {"finished_at_ms": 1_700_000_000_000, "duration_seconds": None},
+    )
+    assert "metrics_hub_backup_last_success_timestamp_seconds 1700000000" in text
+    assert "metrics_hub_backup_last_duration_seconds 0" in text
+
+
 async def test_cleanup_removes_expired_rows_and_nulls_payload(admin, hub):
     created = await admin.post(
         "/api/v1/receivers",
