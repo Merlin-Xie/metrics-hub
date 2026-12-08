@@ -12,7 +12,7 @@ jobs:
       image: ${{ vars.HARBOR_DOMAIN }}/${{ vars.BUILDER_IMAGE }}:${{ vars.BUILDER_TAG }}
     env:
       HARBOR_DOMAIN: ${{ vars.HARBOR_DOMAIN }}
-      IMAGE: ${{ vars.HARBOR_DOMAIN }}/flint/merlin/metrics-hub:test
+      IMAGE: ${{ vars.HARBOR_DOMAIN }}/flint/windvane/metrics-hub:test
     steps:
       - name: checkout code
         uses: actions/checkout@v4
