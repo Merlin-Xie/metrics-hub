@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request
@@ -26,6 +27,7 @@ from app.services import (
 from app.storage.models import AdminAudit, EventJournal, EventObservation, MetricDefinition, Receiver
 
 router = APIRouter(prefix="/api/v1", dependencies=[Depends(require_admin)])
+log = logging.getLogger(__name__)
 
 
 def receiver_json(request: Request, row: Receiver) -> dict[str, Any]:
@@ -92,8 +94,22 @@ def definition_json(definition: MetricDefinition) -> dict[str, Any]:
 @router.get("/receivers")
 async def list_receivers(request: Request) -> dict[str, Any]:
     state = hub(request)
+    source_type = request.query_params.get("source_type")
+    if source_type is not None and source_type not in {"push", "pull", "probe"}:
+        raise validation_failed("source_type must be push, pull or probe", field="source_type")
+    raw_enabled = request.query_params.get("enabled")
+    enabled: bool | None = None
+    if raw_enabled is not None:
+        if raw_enabled.lower() in {"true", "1"}:
+            enabled = True
+        elif raw_enabled.lower() in {"false", "0"}:
+            enabled = False
+        else:
+            raise validation_failed("enabled must be true or false", field="enabled")
     async with state.db.session() as session:
-        rows = await receiver_service.list_receivers(session)
+        rows = await receiver_service.list_receivers(
+            session, source_type=source_type, enabled=enabled
+        )
         return {"receivers": [receiver_json(request, row) for row in rows]}
 
 
@@ -150,7 +166,10 @@ async def rotate_token(
 ) -> dict[str, Any]:
     state = hub(request)
     body = body or {}
-    grace = int(body.get("grace_seconds", state.settings.token_default_grace_seconds))
+    try:
+        grace = int(body.get("grace_seconds", state.settings.token_default_grace_seconds))
+    except (TypeError, ValueError) as exc:
+        raise validation_failed("grace_seconds must be an integer", field="grace_seconds") from exc
     async with state.db.session() as session:
         row, token = await receiver_service.rotate_token(
             session, state.registry, receiver_id, grace
@@ -319,14 +338,21 @@ async def query_metric(request: Request) -> dict[str, Any]:
         if "=" in item:
             key, value = item.split("=", 1)
             labels[key] = value
-    start = request.query_params.get("start")
-    end = request.query_params.get("end")
+    def bound(name: str) -> int | None:
+        raw = request.query_params.get(name)
+        if not raw:
+            return None
+        try:
+            return int(raw)
+        except ValueError as exc:
+            raise validation_failed(f"{name} must be an integer", field=name) from exc
+
     return query_service.query_series(
         request.app.state.hub,
         metric,
         labels=labels or None,
-        start=int(start) if start else None,
-        end=int(end) if end else None,
+        start=bound("start"),
+        end=bound("end"),
     )
 
 
@@ -477,7 +503,8 @@ async def backup_now(request: Request) -> dict[str, Any]:
     try:
         return await backup_service.run_backup(state)
     except Exception as exc:  # noqa: BLE001 - surfaced as a stable API error
-        raise internal_error("backup_failed", str(exc)) from exc
+        log.exception("manual backup failed")
+        raise internal_error("backup_failed", "backup failed; check server logs") from exc
 
 
 @router.get("/status")

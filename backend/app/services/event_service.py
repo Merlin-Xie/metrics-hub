@@ -26,6 +26,48 @@ class IngestResult:
     observations: int
 
 
+def ensure_series_capacity(
+    state,
+    observations: list[tuple[Any, dict[str, str]]],
+) -> None:
+    """Reject an event only when it would create series beyond the limits.
+
+    Existing series keep updating even after a metric reaches its limit, which
+    prevents one bad label value from freezing a whole metric.
+    """
+    per_metric: dict[str, set[str]] = {}
+    new_series = 0
+    for definition, labels in observations:
+        key = labels_hash(labels)
+        existing = state.collector.series.get(definition.definition_id, {})
+        if key in existing:
+            continue
+        keys = per_metric.setdefault(definition.definition_id, set())
+        if key not in keys:
+            keys.add(key)
+            new_series += 1
+
+    limit = state.settings.max_series_per_metric
+    for definition_id, keys in per_metric.items():
+        existing = len(state.collector.series.get(definition_id, {}))
+        if existing + len(keys) > limit:
+            raise AppError(
+                "cardinality_exceeded",
+                f"metric exceeds the {limit} series limit",
+                status_code=422,
+                details=[{"path": "$", "reason": "cardinality limit reached"}],
+            )
+
+    total = sum(len(items) for items in state.collector.series.values())
+    if total + new_series > state.settings.max_series_global:
+        raise AppError(
+            "cardinality_exceeded",
+            f"hub exceeds the {state.settings.max_series_global} series limit",
+            status_code=422,
+            details=[{"path": "$", "reason": "global cardinality limit reached"}],
+        )
+
+
 def canonical_payload(payload: Any) -> bytes:
     return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
@@ -159,6 +201,15 @@ async def ingest(
                     "idempotency_conflict",
                     "event key already exists with a different payload",
                 )
+
+            ensure_series_capacity(
+                state,
+                [
+                    (definition, observation.labels)
+                    for definition, item in mapped
+                    for observation in item.observations
+                ],
+            )
 
             journal = EventJournal(
                 receiver_id=receiver.receiver_id,

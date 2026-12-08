@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import logging
 
+from app.core.errors import AppError
 from app.engine.mapper.mapper import MappingError, map_event
 from app.engine.sources.outbound import fetch_json
 from app.engine.sources.types import SourceError
 from app.engine.state.runtime import labels_hash, now_ms
-from app.services.event_service import _upsert_state
+from app.services.event_service import _upsert_state, ensure_series_capacity
 from app.services.source_common import record_source_error
 from app.storage.models import EventObservation
 
@@ -67,6 +68,22 @@ async def pull_once(state, receiver) -> dict:
     if not mapped:
         state.collector.record_ingest(receiver.slug, "error")
         return {"status": "error", "code": "mapping_error", "detail": "no definition accepted the payload"}
+
+    try:
+        ensure_series_capacity(
+            state,
+            [
+                (definition, observation.labels)
+                for definition, observations in mapped
+                for observation in observations
+            ],
+        )
+    except AppError as exc:
+        await record_source_error(
+            state, receiver, code=exc.code, detail=exc.message, payload=payload
+        )
+        state.collector.record_ingest(receiver.slug, "error")
+        return {"status": "error", "code": exc.code, "detail": exc.message}
 
     accepted = 0
     counter = 0

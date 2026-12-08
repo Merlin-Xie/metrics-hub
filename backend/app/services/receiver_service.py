@@ -54,8 +54,18 @@ def _runtime(row: Receiver) -> ReceiverRuntime:
     )
 
 
-async def list_receivers(session: AsyncSession) -> list[Receiver]:
-    return (await session.execute(select(Receiver).order_by(Receiver.created_at))).scalars().all()
+async def list_receivers(
+    session: AsyncSession,
+    *,
+    source_type: str | None = None,
+    enabled: bool | None = None,
+) -> list[Receiver]:
+    statement = select(Receiver).order_by(Receiver.created_at)
+    if source_type:
+        statement = statement.where(Receiver.source_type == source_type)
+    if enabled is not None:
+        statement = statement.where(Receiver.enabled.is_(enabled))
+    return (await session.execute(statement)).scalars().all()
 
 
 async def get_receiver(session: AsyncSession, receiver_id: str) -> Receiver:

@@ -385,3 +385,30 @@ async def test_duplicate_slug_and_metric_are_conflicts(admin):
     )
     assert again.status_code == 409, again.text
     assert again.json()["error"]["code"] == "metric_conflict"
+
+
+@pytest.mark.asyncio
+async def test_cardinality_limit_rejects_only_new_series(admin, ingest, hub):
+    receiver = await make_receiver(admin, slug="cardinality")
+    await make_metric(admin, receiver["id"])
+    token = auth(receiver["token"])
+    hub.settings.max_series_per_metric = 1
+    now = int(time.time() * 1000)
+
+    first = await ingest.post("/ingest/cardinality", json=event(now, id="a"), headers=token)
+    assert first.status_code == 202, first.text
+
+    rejected = await ingest.post(
+        "/ingest/cardinality",
+        json=event(now + 1, id="b", job="test"),
+        headers=token,
+    )
+    assert rejected.status_code == 422, rejected.text
+    assert rejected.json()["error"]["code"] == "cardinality_exceeded"
+
+    existing = await ingest.post(
+        "/ingest/cardinality",
+        json=event(now + 2, id="c", duration=13.0),
+        headers=token,
+    )
+    assert existing.status_code == 202, existing.text
