@@ -63,7 +63,7 @@ async def create_definition(
         )
     ).scalar_one_or_none()
     if existing is not None:
-        raise conflict("a metric with this name already exists for the receiver")
+        raise conflict("metric_conflict", "a metric with this name already exists for the receiver")
     compiled = compile_mapping(payload["mapping"])
     now = now_ms()
     row = MetricDefinition(

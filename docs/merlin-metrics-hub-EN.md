@@ -1121,12 +1121,13 @@ These are exposed on 9090 with protected prefixes.
 
 ## 12.3 Metric Builder
 
-- Name, help, type, aggregation mode, window, buckets.
-- Label mapping editor with candidate paths extracted from a sample payload.
-- Value mapping and transform selection.
-- Array fan-out configuration.
-- Form and JSON modes that preserve content when switching.
-- Preview of label sets, metric names, and Prometheus output.
+M0 implements:
+
+- Name, help, type, aggregation (gauge: instant/windowed; counter/histogram: cumulative), window, buckets.
+- Mapping JSON editor: `event_id`, `timestamp`, `each`, `labels[]`, `value`, `transform`, `value_map`.
+- Sample-payload preview: label sets, observation values, Prometheus output, without writing.
+
+Later milestones add: form and JSON modes, candidate-path extraction, and a visual label editor.
 
 ## 12.4 Series Explorer
 
@@ -1161,27 +1162,29 @@ This is the most useful troubleshooting page and outranks any chart page in prio
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/api/v1/receivers` | List, filter by `source_type` / `enabled` |
-| POST | `/api/v1/receivers` | Create |
+| GET | `/api/v1/receivers` | List, filter by `source_type` / `enabled`; response `{receivers: []}` |
+| POST | `/api/v1/receivers` | Create; push type returns a one-time plaintext token |
 | GET | `/api/v1/receivers/{id}` | Detail |
-| PUT | `/api/v1/receivers/{id}` | Update |
+| PATCH | `/api/v1/receivers/{id}` | Update name, description, enabled |
 | DELETE | `/api/v1/receivers/{id}` | Delete (also removes metrics and state) |
 | POST | `/api/v1/receivers/{id}/rotate-token` | Rotate token; `grace_seconds` defaults to 86400 |
-| POST | `/api/v1/receivers/{id}/test` | Test event / pull now / probe now |
-| GET | `/api/v1/metrics` | List, filter by `receiver_id` |
-| POST | `/api/v1/metrics` | Create |
+| POST | `/api/v1/receivers/{id}/test` | Test mapping with a sample payload |
+| POST | `/api/v1/receivers/{id}/pull` | Pull once; returns observation/accepted counts |
+| POST | `/api/v1/receivers/{id}/probe` | Probe once; returns `last_error` |
+| GET | `/api/v1/metrics` | List, filter by `receiver_id`; response `{metrics: []}` |
+| POST | `/api/v1/receivers/{receiver_id}/metrics` | Create a metric under a receiver |
 | GET | `/api/v1/metrics/{id}` | Detail |
-| PUT | `/api/v1/metrics/{id}` | Update (increments version) |
+| PATCH | `/api/v1/metrics/{id}` | Update (increments version; type/aggregation/window immutable) |
 | DELETE | `/api/v1/metrics/{id}` | Delete |
 | POST | `/api/v1/metrics/preview` | Mapping preview, no persistence |
-| GET | `/api/v1/series` | Current series snapshot |
-| GET | `/api/v1/events` | Event query, paginated |
-| GET | `/api/v1/errors` | Error query, paginated |
-| GET | `/api/v1/runtime/status` | Runtime and database status |
-| GET | `/api/v1/audit` | Audit records |
-| GET | `/api/v1/health` | Health check (same as `/healthz`) |
+| GET | `/api/v1/query` | Current series query; `metric`, `labels`, `start`, `end` |
+| GET | `/api/v1/events` | Event query; `receiver_id`, `status`, `limit` |
+| GET | `/api/v1/status` | Runtime status, counts, source summary |
+| POST | `/api/v1/rebuild` | Start a rebuild job |
+| GET | `/api/v1/rebuild/{job_id}` | Rebuild job status |
+| GET | `/healthz` | Health check (all three listeners) |
 
-Pagination: `page`, `page_size` (default 50, max 200), `from`, `to`. List responses contain `items` and `total`.
+List responses do not use a shared `items` key: receivers use `receivers`, metrics use `metrics`, events use `events`. M0 does not yet implement `/api/v1/errors`, `/api/v1/audit`, `/api/v1/series` or pagination; later milestones add them.
 
 ## 13.2 Ingestion API (8081)
 

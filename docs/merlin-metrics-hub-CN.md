@@ -1131,12 +1131,14 @@ HTTP 200
 
 ## 12.3 Metric Builder
 
-- 指标名、Help、类型、聚合模式、窗口、桶。
-- 标签映射编辑器（支持从示例 payload 自动提取候选路径）。
-- 值映射与变换算子选择。
-- 数组扇出配置。
-- 表单与 JSON 双模式，切换时保持内容。
-- 预览：标签组合、指标名、Prometheus 输出。
+M0 已实现：
+
+- 指标名、Help、类型、聚合模式（gauge: instant/windowed；counter/histogram: cumulative）、窗口、桶。
+- Mapping JSON 编辑器：`event_id`、`timestamp`、`each`、`labels[]`、`value`、`transform`、`value_map`。
+- 示例 payload 预览：标签组合、观测值、Prometheus 输出，不写库。
+- 类型、聚合、窗口创建后不可修改；Mapping/桶变更后自动重建序列。
+
+后续里程碑补充：表单与 JSON 双模式、从示例 payload 自动提取候选路径、标签映射可视化编辑器。
 
 ## 12.4 Series Explorer
 
@@ -1171,27 +1173,29 @@ HTTP 200
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/v1/receivers` | 列表，支持 `source_type` / `enabled` 过滤 |
-| POST | `/api/v1/receivers` | 创建 |
+| GET | `/api/v1/receivers` | 列表，支持 `source_type` / `enabled` 过滤；响应 `{receivers: []}` |
+| POST | `/api/v1/receivers` | 创建；push 类型返回一次性明文 Token |
 | GET | `/api/v1/receivers/{id}` | 详情 |
-| PUT | `/api/v1/receivers/{id}` | 更新 |
+| PATCH | `/api/v1/receivers/{id}` | 更新名称、描述、启用状态 |
 | DELETE | `/api/v1/receivers/{id}` | 删除（同时清理指标与状态） |
 | POST | `/api/v1/receivers/{id}/rotate-token` | 轮换 Token，`grace_seconds` 默认 86400 |
-| POST | `/api/v1/receivers/{id}/test` | 测试事件 / 立即拉取 / 立即探测 |
-| GET | `/api/v1/metrics` | 列表，支持 `receiver_id` 过滤 |
-| POST | `/api/v1/metrics` | 创建 |
+| POST | `/api/v1/receivers/{id}/test` | 用示例 payload 测试映射 |
+| POST | `/api/v1/receivers/{id}/pull` | 立即拉取一次，返回观测/接受数量 |
+| POST | `/api/v1/receivers/{id}/probe` | 立即探测一次，返回 `last_error` |
+| GET | `/api/v1/metrics` | 列表，支持 `receiver_id` 过滤；响应 `{metrics: []}` |
+| POST | `/api/v1/receivers/{receiver_id}/metrics` | 在指定 Receiver 下创建指标 |
 | GET | `/api/v1/metrics/{id}` | 详情 |
-| PUT | `/api/v1/metrics/{id}` | 更新（递增 version） |
+| PATCH | `/api/v1/metrics/{id}` | 更新（递增 version；类型/聚合/窗口不可变） |
 | DELETE | `/api/v1/metrics/{id}` | 删除 |
 | POST | `/api/v1/metrics/preview` | 映射预览，不落库 |
-| GET | `/api/v1/series` | 当前系列快照 |
-| GET | `/api/v1/events` | 事件查询，分页 |
-| GET | `/api/v1/errors` | 错误查询，分页 |
-| GET | `/api/v1/runtime/status` | Runtime 与数据库状态 |
-| GET | `/api/v1/audit` | 审计记录 |
-| GET | `/api/v1/health` | 健康检查（与 `/healthz` 等价） |
+| GET | `/api/v1/query` | 当前序列查询，参数 `metric`、`labels`、`start`、`end` |
+| GET | `/api/v1/events` | 事件查询，参数 `receiver_id`、`status`、`limit` |
+| GET | `/api/v1/status` | 运行状态、计数、数据源摘要 |
+| POST | `/api/v1/rebuild` | 启动重建任务 |
+| GET | `/api/v1/rebuild/{job_id}` | 查询重建任务 |
+| GET | `/healthz` | 健康检查（三个监听端口都提供） |
 
-分页参数：`page`、`page_size`（默认 50，最大 200）、`from`、`to`。列表响应统一包含 `items` 与 `total`。
+列表响应不使用统一 `items` 键：Receiver 为 `receivers`，指标为 `metrics`，事件为 `events`。M0 尚未实现 `/api/v1/errors`、`/api/v1/audit`、`/api/v1/series` 与分页参数，后续里程碑补齐。
 
 ## 13.2 数据接收 API（8081）
 

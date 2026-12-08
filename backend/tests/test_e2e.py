@@ -346,3 +346,34 @@ async def test_preview_and_receiver_test(admin):
     )
     assert tested.status_code == 200, tested.text
     assert tested.json()["observations"][0]["value"] == 4.0
+
+
+@pytest.mark.asyncio
+async def test_duplicate_slug_and_metric_are_conflicts(admin):
+    receiver = await make_receiver(admin)
+    duplicate = await admin.post(
+        "/api/v1/receivers",
+        json={
+            "slug": receiver["slug"],
+            "name": "Another Gitea",
+            "source_type": "push",
+            "auth_type": "bearer",
+        },
+        headers=ADMIN,
+    )
+    assert duplicate.status_code == 409, duplicate.text
+    assert duplicate.json()["error"]["code"] == "slug_conflict"
+
+    await make_metric(admin, receiver["id"])
+    again = await admin.post(
+        f"/api/v1/receivers/{receiver['id']}/metrics",
+        json={
+            "name": "build_duration_seconds",
+            "type": "gauge",
+            "aggregation": "instant",
+            "mapping": {"value": {"path": "$.duration"}},
+        },
+        headers=ADMIN,
+    )
+    assert again.status_code == 409, again.text
+    assert again.json()["error"]["code"] == "metric_conflict"

@@ -39,6 +39,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 
+export interface ProbeInfo {
+  success: boolean;
+  duration_seconds: number;
+  status_code: number;
+  last_check_at: number;
+  last_error: string | null;
+}
+
 export interface Receiver {
   id: string;
   slug: string;
@@ -53,6 +61,7 @@ export interface Receiver {
   previous_token_expires_at: number | null;
   content_type: string;
   source_config: Record<string, unknown> | null;
+  probe: ProbeInfo | null;
   last_event_at: number | null;
   definition_count: number;
   created_at: number;
@@ -68,7 +77,7 @@ export interface MetricDefinition {
   name: string;
   help: string;
   type: "gauge" | "counter" | "histogram";
-  aggregation: "last" | "sum" | "count" | "min" | "max" | "avg" | "delta";
+  aggregation: "instant" | "windowed" | "cumulative";
   window: "1h" | "24h" | "7d" | null;
   buckets: number[] | null;
   mapping: Record<string, unknown>;
@@ -179,6 +188,18 @@ export const api = {
       }),
     test: (id: string, body: Record<string, unknown>) =>
       request<PreviewResult>(`/receivers/${id}/test`, { method: "POST", body: JSON.stringify(body) }),
+    pull: (id: string) =>
+      request<{ status: string; observations: number }>(`/receivers/${id}/pull`, {
+        method: "POST",
+      }),
+    probe: (id: string) =>
+      request<{
+        status: string;
+        success: boolean;
+        duration_seconds: number;
+        status_code: number;
+        last_error: string | null;
+      }>(`/receivers/${id}/probe`, { method: "POST" }),
   },
   metrics: {
     list: (receiverId?: string) =>

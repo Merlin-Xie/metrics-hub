@@ -13,19 +13,21 @@ from app.core.errors import not_found, validation_failed
 from app.engine.mapper.mapper import MappingError
 from app.engine.state.runtime import ReceiverRuntime
 from app.schemas.admin import MetricCreate, MetricUpdate, ReceiverCreate, ReceiverUpdate
-from app.services import metric_service, preview_service, query_service, receiver_service
+from app.services import metric_service, probe_service, preview_service, pull_service, query_service, receiver_service
 from app.storage.models import EventJournal, EventObservation, MetricDefinition, Receiver
 
 router = APIRouter(prefix="/api/v1", dependencies=[Depends(require_admin)])
 
 
 def receiver_json(request: Request, row: Receiver) -> dict[str, Any]:
-    runtime: ReceiverRuntime | None = request.app.state.hub.registry.receivers_by_id.get(row.id)
+    state = request.app.state.hub
+    runtime: ReceiverRuntime | None = state.registry.receivers_by_id.get(row.id)
     definitions = [
         definition
-        for definition in request.app.state.hub.registry.definitions_by_id.values()
+        for definition in state.registry.definitions_by_id.values()
         if definition.receiver_id == row.id
     ]
+    probe = state.probe_results.get(row.id)
     return {
         "id": row.id,
         "slug": row.slug,
@@ -40,6 +42,17 @@ def receiver_json(request: Request, row: Receiver) -> dict[str, Any]:
         "previous_token_expires_at": row.previous_token_expires_at,
         "content_type": row.content_type,
         "source_config": row.source_config,
+        "probe": (
+            {
+                "success": probe.success,
+                "duration_seconds": probe.duration_seconds,
+                "status_code": probe.status_code,
+                "last_check_at": probe.last_check_at,
+                "last_error": probe.last_error,
+            }
+            if probe is not None
+            else None
+        ),
         "last_event_at": runtime.last_event_at if runtime else None,
         "definition_count": len(definitions),
         "created_at": row.created_at,
@@ -81,6 +94,7 @@ async def create_receiver(request: Request, body: ReceiverCreate) -> dict[str, A
     async with state.db.session() as session:
         row, token = await receiver_service.create_receiver(session, state.registry, body.model_dump())
         await session.commit()
+        state.sources.resync()
         payload = receiver_json(request, row)
         payload["token"] = token
         return payload
@@ -104,6 +118,7 @@ async def update_receiver(
             session, state.registry, receiver_id, body.model_dump(exclude_unset=True)
         )
         await session.commit()
+        state.sources.resync()
         return receiver_json(request, row)
 
 
@@ -113,6 +128,10 @@ async def delete_receiver(request: Request, receiver_id: str) -> None:
     async with state.db.session() as session:
         await receiver_service.delete_receiver(session, state.registry, state.collector, receiver_id)
         await session.commit()
+        state.probe_results.pop(receiver_id, None)
+        for slug in [s for s in state.pull_last_success if s not in state.registry.receivers_by_slug]:
+            state.pull_last_success.pop(slug, None)
+        state.sources.resync()
 
 
 @router.post("/receivers/{receiver_id}/rotate-token")
@@ -131,6 +150,28 @@ async def rotate_token(
         payload["token"] = token
         payload["grace_seconds"] = grace
         return payload
+
+
+@router.post("/receivers/{receiver_id}/pull")
+async def pull_receiver_now(request: Request, receiver_id: str) -> dict[str, Any]:
+    state = hub(request)
+    runtime = state.registry.receivers_by_id.get(receiver_id)
+    if runtime is None:
+        raise not_found("receiver not found")
+    if runtime.source_type != "pull":
+        raise validation_failed("receiver is not a pull source", field="source_type")
+    return await pull_service.pull_once(state, runtime)
+
+
+@router.post("/receivers/{receiver_id}/probe")
+async def probe_receiver_now(request: Request, receiver_id: str) -> dict[str, Any]:
+    state = hub(request)
+    runtime = state.registry.receivers_by_id.get(receiver_id)
+    if runtime is None:
+        raise not_found("receiver not found")
+    if runtime.source_type != "probe":
+        raise validation_failed("receiver is not a probe source", field="source_type")
+    return await probe_service.probe_once(state, runtime)
 
 
 @router.get("/metrics")

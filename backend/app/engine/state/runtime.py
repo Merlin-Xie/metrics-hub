@@ -44,7 +44,9 @@ class ReceiverRuntime:
     token_prefix: str | None
     rate_limit_per_second: float | None = None
     content_type: str = "application/json"
+    source_config: dict[str, Any] = field(default_factory=dict)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    source_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     last_event_at: int | None = None
     last_event_key: str | None = None
     last_token_used_at: int = 0
@@ -121,6 +123,7 @@ class Registry:
                 token_prefix=row.token_prefix,
                 rate_limit_per_second=source_config.get("rate_limit_per_second"),
                 content_type=row.content_type,
+                source_config=dict(source_config),
             )
             by_id[row.id] = runtime
 

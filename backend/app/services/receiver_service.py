@@ -5,11 +5,12 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import conflict, not_found, validation_failed
 from app.core.security import hash_token, new_token, token_prefix
+from app.engine.sources.config import normalize_source_config
 from app.engine.state.runtime import ReceiverRuntime, Registry, now_ms
 from app.storage.models import Receiver
 
@@ -27,7 +28,7 @@ def _validate_common(payload: dict[str, Any], *, creating: bool) -> None:
             raise validation_failed("name is required", field="name")
     if "source_type" in payload and payload["source_type"] not in {"push", "pull", "probe"}:
         raise validation_failed("source_type must be push, pull or probe", field="source_type")
-    if "auth_type" in payload and payload["auth_type"] not in {"bearer", "none"}:
+    if payload.get("auth_type") not in (None, "bearer", "none"):
         raise validation_failed("auth_type must be bearer or none", field="auth_type")
     rate = (payload.get("source_config") or {}).get("rate_limit_per_second")
     if rate is not None and (not isinstance(rate, (int, float)) or rate <= 0):
@@ -49,6 +50,7 @@ def _runtime(row: Receiver) -> ReceiverRuntime:
         token_prefix=row.token_prefix,
         rate_limit_per_second=source_config.get("rate_limit_per_second"),
         content_type=row.content_type,
+        source_config=dict(source_config),
     )
 
 
@@ -73,10 +75,27 @@ async def create_receiver(
         await session.execute(select(Receiver).where(Receiver.slug == payload["slug"]))
     ).scalar_one_or_none()
     if existing is not None:
-        raise conflict("a receiver with this slug already exists")
+        raise conflict("slug_conflict", "a receiver with this slug already exists")
 
     now = now_ms()
-    auth_type = payload.get("auth_type", "bearer")
+    source_type = payload.get("source_type", "push")
+    auth_type = payload.get("auth_type") or ("none" if source_type in {"pull", "probe"} else "bearer")
+    if source_type in {"pull", "probe"} and auth_type != "none":
+        raise validation_failed(
+            "pull and probe receivers cannot require an inbound token",
+            field="auth_type",
+        )
+    if source_type in {"pull", "probe"}:
+        limit = 20 if source_type == "pull" else 50
+        existing_sources = await session.scalar(
+            select(func.count()).select_from(Receiver).where(Receiver.source_type == source_type)
+        )
+        if int(existing_sources or 0) >= limit:
+            raise validation_failed(
+                f"at most {limit} {source_type} receivers are supported",
+                field="source_type",
+            )
+    source_config = normalize_source_config(source_type, payload.get("source_config"))
     token: str | None = None
     if auth_type == "bearer":
         token = new_token()
@@ -84,14 +103,14 @@ async def create_receiver(
         slug=payload["slug"],
         name=payload["name"],
         description=payload.get("description"),
-        source_type=payload.get("source_type", "push"),
+        source_type=source_type,
         enabled=bool(payload.get("enabled", True)),
         auth_type=auth_type,
         token_hash=hash_token(token) if token else None,
         token_prefix=token_prefix(token) if token else None,
         token_created_at=now if token else None,
         content_type=payload.get("content_type", "application/json"),
-        source_config=payload.get("source_config"),
+        source_config=source_config,
         created_at=now,
         updated_at=now,
     )
@@ -114,6 +133,13 @@ async def update_receiver(
             "auth_type cannot be changed; create a new receiver or rotate its token",
             field="auth_type",
         )
+    if "source_type" in payload and payload["source_type"] != row.source_type:
+        raise validation_failed(
+            "source_type cannot be changed; create a new receiver",
+            field="source_type",
+        )
+    if "source_config" in payload:
+        payload = {**payload, "source_config": normalize_source_config(row.source_type, payload["source_config"])}
     for field in ("name", "description", "enabled", "source_type", "content_type", "source_config"):
         if field in payload:
             setattr(row, field, payload[field])

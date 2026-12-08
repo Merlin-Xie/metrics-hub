@@ -4,10 +4,15 @@ from __future__ import annotations
 
 import time
 
+from sqlalchemy import select
+
 from app.config import Settings
 from app.engine.metrics.collector import Collector
+from app.engine.sources.scheduler import SourceScheduler
+from app.engine.sources.types import ProbeResult
 from app.engine.state.runtime import Registry, now_ms
 from app.storage.database import Database
+from app.storage.models import ProbeState
 
 
 class AppState:
@@ -18,14 +23,32 @@ class AppState:
         self.collector = Collector()
         self.started_at = now_ms()
         self.rebuild_jobs: dict[str, dict[str, object]] = {}
+        self.pull_last_success: dict[str, int] = {}
+        self.probe_results: dict[str, ProbeResult] = {}
+        self.sources = SourceScheduler(self)
 
     async def start(self) -> None:
         await self.db.connect()
         async with self.db.session() as session:
             await self.registry.reload(session)
             await self.collector.rebuild(session, self.registry)
+            rows = (await session.execute(select(ProbeState))).scalars().all()
+            self.probe_results = {
+                row.receiver_id: ProbeResult(
+                    receiver_id=row.receiver_id,
+                    target=row.target,
+                    success=bool(row.success),
+                    duration_seconds=row.duration_seconds,
+                    status_code=row.status_code,
+                    last_check_at=row.last_check_at,
+                    last_error=row.last_error,
+                )
+                for row in rows
+            }
+        await self.sources.start()
 
     async def stop(self) -> None:
+        await self.sources.stop()
         await self.db.close()
 
     def uptime_seconds(self) -> float:

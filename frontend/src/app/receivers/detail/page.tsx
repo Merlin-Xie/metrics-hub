@@ -24,6 +24,8 @@ function Detail() {
     JSON.stringify({ event: "workflow_run", action: "completed", repository: { full_name: "merlin/example" }, workflow_run: { id: 1, name: "build", conclusion: "success", run_started_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:01:00Z" } }, null, 2),
   );
   const [preview, setPreview] = useState<PreviewResult | null>(null);
+  const [actionBusy, setActionBusy] = useState(false);
+  const [actionMessage, setActionMessage] = useState("");
 
   async function load() {
     if (!id) {
@@ -129,6 +131,32 @@ function Detail() {
     }
   }
 
+  async function runSourceAction(kind: "pull" | "probe") {
+    if (!receiver) return;
+    setActionBusy(true);
+    setError("");
+    setActionMessage("");
+    try {
+      if (kind === "pull") {
+        const result = await api.receivers.pull(receiver.id);
+        setActionMessage(`拉取成功，写入 ${result.observations} 条观测。`);
+      } else {
+        const result = await api.receivers.probe(receiver.id);
+        setActionMessage(
+          result.success
+            ? `探测成功，HTTP ${result.status_code}，耗时 ${result.duration_seconds.toFixed(3)}s。`
+            : `探测失败：${result.last_error ?? "目标不可达"}`,
+        );
+      }
+      const refreshed = await api.receivers.get(receiver.id);
+      setReceiver(refreshed);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : String(err));
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
   if (loading) return <Loading />;
   if (!receiver) return <ErrorBox message={error || "数据源不存在"} />;
 
@@ -152,6 +180,16 @@ function Detail() {
         }
         actions={
           <>
+            {receiver.source_type === "pull" && (
+              <button className="btn" type="button" disabled={actionBusy} onClick={() => void runSourceAction("pull")}>
+                {actionBusy ? "执行中…" : "立即拉取"}
+              </button>
+            )}
+            {receiver.source_type === "probe" && (
+              <button className="btn" type="button" disabled={actionBusy} onClick={() => void runSourceAction("probe")}>
+                {actionBusy ? "执行中…" : "立即探测"}
+              </button>
+            )}
             <button className="btn" type="button" onClick={() => void toggle()}>
               {receiver.enabled ? "停用" : "启用"}
             </button>
@@ -176,34 +214,102 @@ function Detail() {
       )}
 
       <div className="grid-2">
-        <Card title="连接信息" subtitle="把该地址配置到 CI 或 Webhook">
-          <dl className="kv">
-            <dt>Ingest URL</dt>
-            <dd>
-              <code className="mono">{ingestUrl}</code>
-            </dd>
-            <dt>认证</dt>
-            <dd>{receiver.auth_type === "bearer" ? "Authorization: Bearer <token>" : "无（仅限受控网络）"}</dd>
-            <dt>Token 前缀</dt>
-            <dd>
-              <code className="mono">{receiver.token_prefix ?? "—"}</code>
-            </dd>
-            <dt>Token 创建</dt>
-            <dd>{formatTime(receiver.token_created_at)}</dd>
-            <dt>最后使用</dt>
-            <dd>{formatRelative(receiver.token_last_used_at)}</dd>
-            <dt>宽限截止</dt>
-            <dd>{receiver.previous_token_expires_at ? formatTime(receiver.previous_token_expires_at) : "—"}</dd>
-          </dl>
-          <div className="row" style={{ marginTop: 14 }}>
-            <button className="btn btn-sm" type="button" onClick={() => void rotate()}>
-              轮换 Token
-            </button>
-            <CopyButton value={ingestUrl} label="复制 URL" />
-          </div>
-          <pre className="code-block" style={{ marginTop: 14 }}>
-            {curl}
-          </pre>
+        <Card
+          title={receiver.source_type === "push" ? "连接信息" : "采集配置"}
+          subtitle={
+            receiver.source_type === "push"
+              ? "把该地址配置到 CI 或 Webhook"
+              : "Metrics Hub 主动访问该地址，不需要入站 Token"
+          }
+        >
+          {receiver.source_type === "push" ? (
+            <>
+              <dl className="kv">
+                <dt>Ingest URL</dt>
+                <dd>
+                  <code className="mono">{ingestUrl}</code>
+                </dd>
+                <dt>认证</dt>
+                <dd>{receiver.auth_type === "bearer" ? "Authorization: Bearer <token>" : "无（仅限受控网络）"}</dd>
+                <dt>Token 前缀</dt>
+                <dd>
+                  <code className="mono">{receiver.token_prefix ?? "—"}</code>
+                </dd>
+                <dt>Token 创建</dt>
+                <dd>{formatTime(receiver.token_created_at)}</dd>
+                <dt>最后使用</dt>
+                <dd>{formatRelative(receiver.token_last_used_at)}</dd>
+                <dt>宽限截止</dt>
+                <dd>{receiver.previous_token_expires_at ? formatTime(receiver.previous_token_expires_at) : "—"}</dd>
+              </dl>
+              <div className="row" style={{ marginTop: 14 }}>
+                <button className="btn btn-sm" type="button" onClick={() => void rotate()}>
+                  轮换 Token
+                </button>
+                <CopyButton value={ingestUrl} label="复制 URL" />
+              </div>
+              <pre className="code-block" style={{ marginTop: 14 }}>
+                {curl}
+              </pre>
+            </>
+          ) : (
+            <>
+              <dl className="kv">
+                <dt>目标 URL</dt>
+                <dd>
+                  <code className="mono">{String(receiver.source_config?.url ?? "—")}</code>
+                </dd>
+                <dt>采集间隔</dt>
+                <dd>{String(receiver.source_config?.interval_seconds ?? "—")} 秒</dd>
+                <dt>请求超时</dt>
+                <dd>{String(receiver.source_config?.timeout_seconds ?? "—")} 秒</dd>
+                {receiver.source_type === "pull" ? (
+                  <>
+                    <dt>响应上限</dt>
+                    <dd>{String(receiver.source_config?.max_response_bytes ?? "—")} 字节</dd>
+                  </>
+                ) : (
+                  <>
+                    <dt>期望状态码</dt>
+                    <dd>
+                      {Array.isArray(receiver.source_config?.expected_status)
+                        ? (receiver.source_config.expected_status as number[]).join(", ")
+                        : String(receiver.source_config?.expected_status ?? 200)}
+                    </dd>
+                  </>
+                )}
+                {receiver.probe && (
+                  <>
+                    <dt>最近探测</dt>
+                    <dd>
+                      {receiver.probe.success ? <Badge tone="good">成功</Badge> : <Badge tone="bad">失败</Badge>}{" "}
+                      HTTP {receiver.probe.status_code || "—"} · {receiver.probe.duration_seconds.toFixed(3)}s ·{" "}
+                      {formatRelative(receiver.probe.last_check_at)}
+                    </dd>
+                    {receiver.probe.last_error && (
+                      <>
+                        <dt>错误</dt>
+                        <dd className="small mono">{receiver.probe.last_error}</dd>
+                      </>
+                    )}
+                  </>
+                )}
+              </dl>
+              {actionMessage && <p className="small">{actionMessage}</p>}
+              <div className="row" style={{ marginTop: 14 }}>
+                {receiver.source_type === "pull" ? (
+                  <button className="btn btn-primary btn-sm" type="button" disabled={actionBusy} onClick={() => void runSourceAction("pull")}>
+                    立即拉取
+                  </button>
+                ) : (
+                  <button className="btn btn-primary btn-sm" type="button" disabled={actionBusy} onClick={() => void runSourceAction("probe")}>
+                    立即探测
+                  </button>
+                )}
+                <CopyButton value={String(receiver.source_config?.url ?? "")} label="复制 URL" />
+              </div>
+            </>
+          )}
         </Card>
 
         <Card title="基本信息" subtitle="名称与描述可随时修改">

@@ -130,3 +130,32 @@ class MetricState(Base):
     last_event_key: Mapped[str | None] = mapped_column(String(256), nullable=True)
     metric_version: Mapped[int] = mapped_column(Integer, default=1)
     updated_at: Mapped[int] = mapped_column(Integer)
+
+
+class ProbeState(Base):
+    __tablename__ = "probe_state"
+
+    receiver_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("receivers.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    target: Mapped[str] = mapped_column(String(2048), primary_key=True)
+    success: Mapped[bool] = mapped_column(Boolean, default=False)
+    duration_seconds: Mapped[float] = mapped_column(Float, default=0.0)
+    status_code: Mapped[int] = mapped_column(Integer, default=0)
+    last_check_at: Mapped[int] = mapped_column(Integer)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class IngestError(Base):
+    __tablename__ = "ingest_errors"
+    __table_args__ = (Index("idx_ingest_errors_receiver_time", "receiver_id", "created_at"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    receiver_id: Mapped[str] = mapped_column(String(36), index=True)
+    source_type: Mapped[str] = mapped_column(String(16))
+    error_code: Mapped[str] = mapped_column(String(64))
+    error_detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    payload_sample: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[int] = mapped_column(Integer)

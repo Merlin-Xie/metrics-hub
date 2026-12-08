@@ -14,7 +14,7 @@ class ReceiverCreate(BaseModel):
     name: str
     description: str | None = None
     source_type: str = "push"
-    auth_type: str = "bearer"
+    auth_type: str | None = None
     enabled: bool = True
     content_type: str = "application/json"
     source_config: dict[str, Any] | None = None

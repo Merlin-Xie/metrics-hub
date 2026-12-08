@@ -29,7 +29,7 @@ type FormState = {
   name: string;
   help: string;
   type: "gauge" | "counter" | "histogram";
-  aggregation: "last" | "sum" | "count" | "min" | "max" | "avg" | "delta";
+  aggregation: "instant" | "windowed" | "cumulative";
   window: "" | "1h" | "24h" | "7d";
   buckets: string;
   mappingText: string;
@@ -42,7 +42,7 @@ const EMPTY_FORM: FormState = {
   name: "",
   help: "",
   type: "gauge",
-  aggregation: "last",
+  aggregation: "instant",
   window: "",
   buckets: "",
   mappingText: JSON.stringify(DEFAULT_MAPPING, null, 2),
@@ -123,6 +123,20 @@ function Builder() {
     return values.length > 0 ? values : null;
   }
 
+  function aggregationsFor(type: FormState["type"]): FormState["aggregation"][] {
+    return type === "gauge" ? ["instant", "windowed"] : ["cumulative"];
+  }
+
+  function changeType(type: FormState["type"]) {
+    update("type", type);
+    update("aggregation", type === "gauge" ? "instant" : "cumulative");
+    update("window", "");
+  }
+
+  function saveWindow(): FormState["window"] | null {
+    return form.aggregation === "windowed" ? form.window : null;
+  }
+
   async function runPreview() {
     if (!parsedMapping.value) {
       setError(`mapping JSON 非法：${parsedMapping.error}`);
@@ -162,6 +176,10 @@ function Builder() {
       setError("请选择数据源");
       return;
     }
+    if (form.aggregation === "windowed" && !form.window) {
+      setError("windowed 聚合必须选择窗口");
+      return;
+    }
     setSaving(true);
     setError("");
     setSaved("");
@@ -182,7 +200,7 @@ function Builder() {
           help: form.help,
           type: form.type,
           aggregation: form.aggregation,
-          window: form.window || null,
+          window: saveWindow(),
           buckets: buckets(),
           mapping: parsedMapping.value,
           expose_last_event: form.exposeLastEvent,
@@ -280,7 +298,7 @@ function Builder() {
                   id="type"
                   value={form.type}
                   disabled={isEdit}
-                  onChange={(event) => update("type", event.target.value as FormState["type"])}
+                  onChange={(event) => changeType(event.target.value as FormState["type"])}
                 >
                   <option value="gauge">gauge</option>
                   <option value="counter">counter</option>
@@ -295,7 +313,7 @@ function Builder() {
                   disabled={isEdit}
                   onChange={(event) => update("aggregation", event.target.value as FormState["aggregation"])}
                 >
-                  {["last", "sum", "count", "min", "max", "avg", "delta"].map((value) => (
+                  {aggregationsFor(form.type).map((value) => (
                     <option key={value} value={value}>
                       {value}
                     </option>
@@ -307,7 +325,7 @@ function Builder() {
                 <select
                   id="window"
                   value={form.window}
-                  disabled={isEdit}
+                  disabled={isEdit || form.aggregation !== "windowed"}
                   onChange={(event) => update("window", event.target.value as FormState["window"])}
                 >
                   <option value="">瞬时</option>
