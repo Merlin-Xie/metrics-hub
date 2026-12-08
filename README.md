@@ -165,7 +165,35 @@ curl -i -X POST 'http://127.0.0.1:8081/ingest/gitea-jobs' \
 curl -s http://127.0.0.1:9090/metrics | grep gitea_job_duration_seconds
 ```
 
-更完整的 pull、probe、Prometheus 抓取与 Grafana 示例见
+### Prometheus 抓取
+
+抓取配置放在 Prometheus 一侧，**不要**用 init container 去改 Prometheus 配置：
+init container 只随 Pod 启动运行一次，无法可靠地修改 Prometheus 的配置卷。
+
+使用 Prometheus Operator 时打开 chart 内置的 ServiceMonitor：
+
+```yaml
+serviceMonitor:
+  enabled: true
+  labels:
+    release: kube-prometheus-stack   # 与 Prometheus 的 selector 匹配
+```
+
+原生 Prometheus 则把它加入 `prometheus.yml`：
+
+```yaml
+scrape_configs:
+  - job_name: merlin-metrics-hub
+    scrape_interval: 30s
+    static_configs:
+      - targets:
+          - metrics-hub-metrics.monitoring.svc.cluster.local:9090
+```
+
+默认 Service 名是 `<release>-metrics`，端口 9090。完整说明见
+[deploy/examples/README.md](deploy/examples/README.md#5-prometheus-抓取配置)。
+
+pull、probe 与 Grafana 示例见
 [deploy/examples/README.md](deploy/examples/README.md)；Docker 与 Helm 部署见
 [deploy/README.md](deploy/README.md)。
 

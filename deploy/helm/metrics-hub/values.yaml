@@ -121,6 +121,7 @@ serviceMonitor:
   enabled: false
   interval: 30s
   scrapeTimeout: 10s
+  # Match the Prometheus serviceMonitorSelector, e.g. {release: kube-prometheus-stack}.
   labels: {}
 
 networkPolicy:

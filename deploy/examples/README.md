@@ -111,15 +111,52 @@ URL；允许 RFC1918 与 ClusterIP。禁止重定向。
 3. 选择 Prometheus 数据源；面板包含 Hub 存活、ingest 速率、probe 成功率、
    最后事件距今时间、每个指标序列数、最近备份时间。
 
-## 5. Prometheus 抓取配置（静态示例）
+## 5. Prometheus 抓取配置
+
+抓取配置属于 Prometheus，不属于 Metrics Hub 的 Pod。**不要用 init container
+去改 Prometheus 配置**：init container 只在 Pod 启动时跑一次，拿不到 Prometheus
+的配置卷，也会被 Operator/ConfigMap 重载覆盖。按环境选下面一种。
+
+### 5.1 Prometheus Operator（推荐）
+
+Chart 已内置 `ServiceMonitor`，打开即可：
+
+```yaml
+# metrics-hub values.yaml
+serviceMonitor:
+  enabled: true
+  interval: 30s
+  scrapeTimeout: 10s
+  labels:
+    release: kube-prometheus-stack   # 与 Prometheus 的 serviceMonitorSelector 匹配
+```
+
+如果 Prometheus 的 `serviceMonitorSelectorNilUsesHelmValues=false` 且 selector
+为空，可以省略 `labels`。安装后确认 ServiceMonitor 已被选中：
+
+```bash
+kubectl get servicemonitor -n monitoring metrics-hub
+kubectl get prometheus -n monitoring -o jsonpath='{.items[0].spec.serviceMonitorSelector}'
+```
+
+### 5.2 原生 Prometheus（无 Operator）
+
+把下面的 job 合并到 Prometheus 自己的 `prometheus.yml`，然后 reload：
 
 ```yaml
 scrape_configs:
-  - job_name: metrics-hub
+  - job_name: merlin-metrics-hub
     scrape_interval: 30s
+    scrape_timeout: 10s
+    metrics_path: /metrics
     static_configs:
-      - targets: ["metrics-hub.monitoring.svc.cluster.local:9090"]
+      - targets:
+          - metrics-hub-metrics.monitoring.svc.cluster.local:9090
 ```
 
-如果使用 Prometheus Operator，把 `serviceMonitor.enabled=true`，并按需要设置
-`serviceMonitor.labels` 以匹配 Prometheus 的 selector。
+目标 Service 名为 `<release>-metrics`，端口 `9090`；默认 release 是
+`metrics-hub`，命名空间按实际部署替换。Hub 的 `/metrics` 不鉴权、只读，
+Prometheus 不需要携带 Token。
+
+使用 kube-prometheus-stack 时，也可以把这段放进 `additionalScrapeConfigs`
+对应的 Secret，而不是直接改主配置。
