@@ -31,6 +31,7 @@ class Series:
     hist_sum: float | None = None
     hist_count: int | None = None
     window_observations: deque[tuple[int, float]] = field(default_factory=deque)
+    created_at: int | None = None
     updated_at: int = 0
 
 
@@ -44,6 +45,7 @@ def _copy(series: Series) -> Series:
         hist_sum=series.hist_sum,
         hist_count=series.hist_count,
         window_observations=deque(series.window_observations),
+        created_at=series.created_at,
         updated_at=series.updated_at,
     )
 
@@ -91,6 +93,7 @@ class Collector:
                 bucket_counts=list(row.bucket_counts) if row.bucket_counts is not None else None,
                 hist_sum=row.hist_sum,
                 hist_count=row.hist_count,
+                created_at=row.created_at,
                 updated_at=row.updated_at,
             )
 
@@ -151,6 +154,7 @@ class Collector:
             while series.window_observations and series.window_observations[0][0] < cutoff:
                 series.window_observations.popleft()
             series.value = _aggregate(definition.aggregation, series.window_observations)
+            series.created_at = current.created_at or observed_at
             if current.last_event_ts is None or observed_at >= current.last_event_ts:
                 series.last_event_ts = observed_at
                 series.last_event_key = event_key
@@ -165,6 +169,7 @@ class Collector:
                     if event_key <= current.last_event_key:
                         return None
             series = _copy(current)
+            series.created_at = current.created_at or observed_at
             series.value = value
             series.last_event_ts = observed_at
             series.last_event_key = event_key
@@ -173,6 +178,7 @@ class Collector:
 
         if definition.type == "counter":
             series = _copy(current)
+            series.created_at = current.created_at or observed_at
             series.value = (current.value or 0.0) + value
             if current.last_event_ts is None or observed_at >= current.last_event_ts:
                 series.last_event_ts = observed_at
@@ -188,6 +194,7 @@ class Collector:
             index = bisect.bisect_left(list(buckets), value)
             counts[index] += 1
             series = _copy(current)
+            series.created_at = current.created_at or observed_at
             series.bucket_counts = counts
             series.hist_sum = (current.hist_sum or 0.0) + value
             series.hist_count = (current.hist_count or 0) + 1
@@ -330,11 +337,22 @@ class Collector:
             )
             lines.append(f"{definition.name}_sum{_labels(series.labels)} {_format(series.hist_sum or 0.0)}")
             lines.append(f"{definition.name}_count{_labels(series.labels)} {series.hist_count or 0}")
+            lines.extend(self._render_created(definition, series))
             return lines
         value = series.value
         if value is None:
             return []
-        return [f"{definition.name}{_labels(series.labels)} {_format(value)}"]
+        lines = [f"{definition.name}{_labels(series.labels)} {_format(value)}"]
+        lines.extend(self._render_created(definition, series))
+        return lines
+
+    def _render_created(self, definition: DefinitionRuntime, series: Series) -> list[str]:
+        if series.created_at is None:
+            return []
+        name = definition.name
+        if definition.type == "counter" and name.endswith("_total"):
+            name = name[: -len("_total")]
+        return [f"{name}_created{_labels(series.labels)} {_format(series.created_at / 1000.0)}"]
 
 
 def _escape(value: str) -> str:

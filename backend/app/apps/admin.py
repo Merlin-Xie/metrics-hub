@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from app.api import admin_api, health
 from app.api.errors import install_exception_handlers
 from app.engine.state.state import AppState
+from app.services.audit_service import AdminAuditMiddleware
 
 
 def create_admin_app(state: AppState) -> FastAPI:
@@ -20,6 +21,7 @@ def create_admin_app(state: AppState) -> FastAPI:
         openapi_url="/api/openapi.json" if state.settings.debug else None,
     )
     app.state.hub = state
+    app.add_middleware(AdminAuditMiddleware)
     install_exception_handlers(app)
     app.include_router(health.router)
     app.include_router(admin_api.router)

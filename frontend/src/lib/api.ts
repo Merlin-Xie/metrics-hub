@@ -180,6 +180,35 @@ export interface BackupInfo {
   next_hint: string | null;
 }
 
+export interface EventPreview {
+  metric_id: string;
+  name: string;
+  type: string;
+  event_id: string;
+  event_timestamp: number;
+  observations: { labels: Record<string, string>; value: number }[];
+  prometheus: string;
+}
+
+export interface EventReplay {
+  event_id: string;
+  receiver_id: string;
+  event_key: string;
+  event_timestamp: number;
+  received_at: number;
+  previews: EventPreview[];
+}
+
+export interface AuditItem {
+  id: string;
+  action: string;
+  target_type: string;
+  target_id: string | null;
+  detail: string | null;
+  client_addr: string | null;
+  created_at: number;
+}
+
 export interface RebuildJob {
   id: string;
   status: "running" | "completed" | "failed";
@@ -192,6 +221,7 @@ export const api = {
   status: () => request<HubStatus>("/status"),
   backupStatus: () => request<BackupInfo>("/backup"),
   backupNow: () => request<NonNullable<BackupInfo["last"]>>("/backup", { method: "POST" }),
+  audit: (limit = 50) => request<{ audit: AuditItem[] }>(`/audit?limit=${limit}`),
   receivers: {
     list: () => request<{ receivers: Receiver[] }>("/receivers"),
     get: (id: string) => request<Receiver>(`/receivers/${id}`),
@@ -243,6 +273,11 @@ export const api = {
       if (status) params.set("status", status);
       return request<{ events: EventItem[] }>(`/events?${params.toString()}`);
     },
+    preview: (eventId: string, metricId?: string) =>
+      request<EventReplay>(`/events/${eventId}/preview`, {
+        method: "POST",
+        body: JSON.stringify(metricId ? { metric_id: metricId } : {}),
+      }),
   },
   query: (metric: string, labels?: Record<string, string>) => {
     const params = new URLSearchParams({ metric });

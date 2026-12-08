@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from app.engine.state.runtime import now_ms
 from app.services.cleanup_service import cleanup_once
-from app.storage.models import EventJournal, EventObservation, IngestError
+from app.storage.models import AdminAudit, EventJournal, EventObservation, IngestError
 from tests.conftest import ADMIN
 
 
@@ -77,12 +77,20 @@ async def test_cleanup_removes_expired_rows_and_nulls_payload(admin, hub):
                 created_at=old,
             )
         )
+        session.add(
+            AdminAudit(
+                action="delete",
+                target_type="receiver",
+                created_at=current - 200 * 86400_000,
+            )
+        )
         await session.commit()
 
     stats = await cleanup_once(hub)
     assert stats["journal"] == 1
     assert stats["observations"] == 1
     assert stats["errors"] == 1
+    assert stats["audit"] == 1
     assert stats["payloads"] == 1
 
     async with hub.db.session() as session:

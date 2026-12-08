@@ -50,6 +50,7 @@ Receiver Token 存在 SQLite 中，不放进 Helm values。
 | `retention.eventDays` | `7` | 事件日志保留天数 |
 | `retention.payloadHours` | `24` | 原始 payload 置空时间 |
 | `retention.observationDays` | `7` | 观测记录保留天数 |
+| `retention.auditDays` | `180` | 审计记录保留天数 |
 | `backup.enabled` | `false` | 进程内每日备份 |
 | `backup.hour` | `3` | 备份小时（本地时间） |
 | `backup.retention` | `7` | 备份保留份数 |

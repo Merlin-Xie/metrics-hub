@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api, ApiError, type EventItem, type Receiver } from "@/lib/api";
+import { api, ApiError, type EventItem, type EventReplay, type Receiver } from "@/lib/api";
 import { formatTime } from "@/lib/format";
 import { Badge, Card, Empty, ErrorBox, Loading, PageHeader } from "@/components/ui";
 
@@ -18,6 +18,9 @@ export default function EventsPage() {
   const [receiverFilter, setReceiverFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [selected, setSelected] = useState<EventItem | null>(null);
+  const [replay, setReplay] = useState<EventReplay | null>(null);
+  const [replayError, setReplayError] = useState("");
+  const [replayBusy, setReplayBusy] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
 
@@ -55,6 +58,19 @@ export default function EventsPage() {
   }, [receiverFilter, statusFilter]);
 
   const receiverName = (id: string) => receivers.find((receiver) => receiver.id === id)?.name ?? id.slice(0, 8);
+
+  const runReplay = async () => {
+    if (!selected) return;
+    setReplayBusy(true);
+    setReplayError("");
+    try {
+      setReplay(await api.events.preview(selected.id));
+    } catch (err) {
+      setReplayError(err instanceof ApiError ? err.message : String(err));
+    } finally {
+      setReplayBusy(false);
+    }
+  };
 
   return (
     <>
@@ -115,7 +131,11 @@ export default function EventsPage() {
                   {events.map((event) => (
                     <tr
                       key={event.id}
-                      onClick={() => setSelected(event)}
+                      onClick={() => {
+                        setSelected(event);
+                        setReplay(null);
+                        setReplayError("");
+                      }}
                       style={{ cursor: "pointer", background: selected?.id === event.id ? "#f0fdfa" : undefined }}
                     >
                       <td>
@@ -165,6 +185,26 @@ export default function EventsPage() {
                 <pre className="code-block" style={{ maxHeight: 340, overflow: "auto" }}>
                   {JSON.stringify(selected.payload, null, 2)}
                 </pre>
+              </div>
+              <div>
+                <div className="toolbar" style={{ marginBottom: 8 }}>
+                  <button className="btn btn-ghost btn-sm" onClick={runReplay} disabled={replayBusy || !selected.payload}>
+                    {replayBusy ? "预览中…" : "重放映射预览"}
+                  </button>
+                </div>
+                {!selected.payload && <p className="small muted">payload 已按保留期置空，无法重放。</p>}
+                {replayError && <ErrorBox message={replayError} />}
+                {replay && replay.previews.length === 0 && <p className="small muted">该数据源没有可预览的指标。</p>}
+                {replay?.previews.map((preview) => (
+                  <div key={preview.metric_id} style={{ marginTop: 12 }}>
+                    <div className="small muted" style={{ marginBottom: 4 }}>
+                      {preview.name} · {preview.observations.length} 条观测
+                    </div>
+                    <pre className="code-block" style={{ maxHeight: 180, overflow: "auto" }}>
+                      {preview.prometheus || "（无输出）"}
+                    </pre>
+                  </div>
+                ))}
               </div>
             </div>
           )}

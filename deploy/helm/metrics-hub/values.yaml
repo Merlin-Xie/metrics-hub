@@ -107,6 +107,7 @@ retention:
   payloadHours: 24
   observationDays: 7
   errorDays: 7
+  auditDays: 180
   cleanupIntervalSeconds: 600
 
 backup:

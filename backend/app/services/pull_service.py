@@ -99,6 +99,7 @@ async def pull_once(state, receiver) -> dict:
                             last_event_key=series.last_event_key,
                             version=definition.version,
                             now=now,
+                            created_at=series.created_at,
                         )
                         computed_rows.append((definition, key, series))
                         accepted += 1

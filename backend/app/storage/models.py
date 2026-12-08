@@ -132,6 +132,19 @@ class MetricState(Base):
     updated_at: Mapped[int] = mapped_column(Integer)
 
 
+class AdminAudit(Base):
+    __tablename__ = "admin_audit"
+    __table_args__ = (Index("idx_admin_audit_created", "created_at"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    action: Mapped[str] = mapped_column(String(32))
+    target_type: Mapped[str] = mapped_column(String(32))
+    target_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    client_addr: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[int] = mapped_column(Integer)
+
+
 class ProbeState(Base):
     __tablename__ = "probe_state"
 

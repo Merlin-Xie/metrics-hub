@@ -111,7 +111,14 @@ async def test_gauge_dedup_conflict_and_ordering(admin, ingest, metrics, hub):
     scraped = await metrics.get("/metrics")
     assert scraped.status_code == 200
     assert 'build_duration_seconds{job="compile",status="success"} 14' in scraped.text
+    assert "build_duration_seconds_created{job=\"compile\",status=\"success\"}" in scraped.text
     assert "metrics_hub_last_event_timestamp_seconds{" in scraped.text
+
+    events = await admin.get("/api/v1/events", headers=ADMIN)
+    event_id = events.json()["events"][0]["id"]
+    replay = await admin.post(f"/api/v1/events/{event_id}/preview", headers=ADMIN)
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["previews"][0]["observations"][0]["value"] == 14.0
 
 
 @pytest.mark.asyncio
@@ -141,6 +148,7 @@ async def test_counter_and_histogram(admin, ingest, metrics, hub):
 
     scraped = await metrics.get("/metrics")
     assert 'builds_total{job="compile"} 2' in scraped.text, scraped.text
+    assert 'builds_created{job="compile"}' in scraped.text, scraped.text
 
     await make_metric(
         admin,

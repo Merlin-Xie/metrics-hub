@@ -43,6 +43,7 @@ class Settings(BaseSettings):
     payload_retention_hours: int = 24
     observation_retention_days: int = 7
     error_retention_days: int = 7
+    audit_retention_days: int = 180
     cleanup_interval_seconds: int = 600
 
     backup_enabled: bool = False

@@ -14,6 +14,7 @@ from app.engine.mapper.mapper import MappingError
 from app.engine.state.runtime import ReceiverRuntime
 from app.schemas.admin import MetricCreate, MetricUpdate, ReceiverCreate, ReceiverUpdate
 from app.services import (
+    audit_service,
     backup_service,
     metric_service,
     probe_service,
@@ -22,7 +23,7 @@ from app.services import (
     query_service,
     receiver_service,
 )
-from app.storage.models import EventJournal, EventObservation, MetricDefinition, Receiver
+from app.storage.models import AdminAudit, EventJournal, EventObservation, MetricDefinition, Receiver
 
 router = APIRouter(prefix="/api/v1", dependencies=[Depends(require_admin)])
 
@@ -102,6 +103,7 @@ async def create_receiver(request: Request, body: ReceiverCreate) -> dict[str, A
     async with state.db.session() as session:
         row, token = await receiver_service.create_receiver(session, state.registry, body.model_dump())
         await session.commit()
+        request.state.audit_target_id = row.id
         state.sources.resync()
         payload = receiver_json(request, row)
         payload["token"] = token
@@ -200,6 +202,7 @@ async def create_metric(
             session, state.registry, receiver_id, body.model_dump()
         )
         await session.commit()
+        request.state.audit_target_id = row.id
         return definition_json(row)
 
 
@@ -376,6 +379,76 @@ async def list_events(request: Request) -> dict[str, Any]:
             for row in rows
         ]
     }
+
+
+@router.post("/events/{event_id}/preview")
+async def preview_event(
+    request: Request, event_id: str, body: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    state = hub(request)
+    body = body or {}
+    metric_id = body.get("metric_id")
+    async with state.db.session() as session:
+        journal = await session.get(EventJournal, event_id)
+        if journal is None:
+            raise not_found("event not found")
+        if journal.payload is None:
+            raise validation_failed("event payload has expired", field="event_id")
+        definitions = [
+            row
+            for row in (
+                await session.execute(
+                    select(MetricDefinition)
+                    .where(MetricDefinition.receiver_id == journal.receiver_id)
+                    .order_by(MetricDefinition.name)
+                )
+            ).scalars()
+            if metric_id is None or row.id == metric_id
+        ]
+        previews = []
+        for definition in definitions:
+            try:
+                preview = preview_service.preview_mapping(
+                    definition.mapping_config,
+                    journal.payload,
+                    name=definition.name,
+                    type=definition.type,
+                    buckets=definition.buckets,
+                )
+            except MappingError as exc:
+                raise mapping_failed(f"{definition.name}: {exc}") from exc
+            previews.append(
+                {
+                    "metric_id": definition.id,
+                    "name": definition.name,
+                    "type": definition.type,
+                    **preview,
+                }
+            )
+    return {
+        "event_id": journal.id,
+        "receiver_id": journal.receiver_id,
+        "event_key": journal.event_key,
+        "event_timestamp": journal.event_timestamp,
+        "received_at": journal.received_at,
+        "previews": previews,
+    }
+
+
+@router.get("/audit")
+async def list_audit(request: Request) -> dict[str, Any]:
+    state = hub(request)
+    try:
+        limit = min(max(int(request.query_params.get("limit", "100")), 1), 500)
+    except ValueError as exc:
+        raise validation_failed("limit must be an integer", field="limit") from exc
+    async with state.db.session() as session:
+        rows = (
+            await session.execute(
+                select(AdminAudit).order_by(AdminAudit.created_at.desc()).limit(limit)
+            )
+        ).scalars().all()
+    return {"audit": [audit_service.audit_json(row) for row in rows]}
 
 
 @router.get("/backup")

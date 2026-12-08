@@ -1153,7 +1153,7 @@ This is the most useful troubleshooting page and outranks any chart page in prio
 - Read-only view of retention, rate limits, probe concurrency, and backup schedule (change via values.yaml and restart).
 - Database status, migration version, build version.
 - Backup status and a "Back up now" button (`GET/POST /api/v1/backup`).
-- Audit log query is not implemented; rely on Kubernetes audit and reverse-proxy access logs for now.
+- Audit query (`GET /api/v1/audit`), retained for 180 days; records path, status, client address and actor header only.
 
 ---
 
@@ -1180,6 +1180,8 @@ This is the most useful troubleshooting page and outranks any chart page in prio
 | POST | `/api/v1/metrics/preview` | Mapping preview, no persistence |
 | GET | `/api/v1/query` | Current series query; `metric`, `labels`, `start`, `end` |
 | GET | `/api/v1/events` | Event query; `receiver_id`, `status`, `limit` |
+| POST | `/api/v1/events/{id}/preview` | Replay a stored payload through the mapping without writing |
+| GET | `/api/v1/audit` | Admin audit records; `limit` (1–500) |
 | GET | `/api/v1/status` | Runtime status, counts, source summary |
 | GET | `/api/v1/backup` | Backup schedule and last result |
 | POST | `/api/v1/backup` | Run one `VACUUM INTO` backup now |
@@ -1187,7 +1189,7 @@ This is the most useful troubleshooting page and outranks any chart page in prio
 | GET | `/api/v1/rebuild/{job_id}` | Rebuild job status |
 | GET | `/healthz` | Health check (all three listeners) |
 
-List responses do not use a shared `items` key: receivers use `receivers`, metrics use `metrics`, events use `events`. M0 does not yet implement `/api/v1/errors`, `/api/v1/audit`, `/api/v1/series` or pagination; later milestones add them.
+List responses do not use a shared `items` key: receivers use `receivers`, metrics use `metrics`, events use `events`, audit uses `audit`. `/api/v1/errors`, `/api/v1/series` and pagination are not implemented yet.
 
 ## 13.2 Ingestion API (8081)
 
@@ -1466,13 +1468,13 @@ Acceptance: create a receiver, send JSON, and see correct metrics from `curl :90
 - [x] `metric_state` persistence and startup recovery.
 - [x] Ordering and stale events.
 - [x] Retention and cleanup.
-- [x] `ingest_errors`; [ ] audit records (later).
+- [x] `ingest_errors`; [x] audit records (`admin_audit` + `GET /api/v1/audit`).
 
 Acceptance: duplicates do not double count; counters and state survive a restart; out-of-order events do not overwrite newer values.
 
 ## Phase 3: Windows and Histograms
 
-- [x] Histogram (buckets, sum, count; `_created` not emitted yet).
+- [x] Histogram (buckets, sum, count, `_created`).
 - [x] 1h / 24h / 7d windows.
 - [x] Window rebuild from observations at startup.
 - [x] Last-event-timestamp metrics.
@@ -1497,7 +1499,7 @@ Acceptance: one pull target and one probe target produce stable metrics; an inva
 - [x] Receiver management for all three types.
 - [x] Metric Builder and mapping editor.
 - [x] Series Explorer.
-- [x] Event Viewer; [ ] replay a historical event as preview.
+- [x] Event Viewer; [x] replay a historical event as preview (stored payload valid for 24 hours).
 
 Acceptance: a new receiver, mapping, and metric can be configured entirely through the UI.
 

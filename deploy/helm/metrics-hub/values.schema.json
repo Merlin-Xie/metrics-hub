@@ -55,6 +55,7 @@
         "payloadHours": { "type": "integer", "minimum": 1 },
         "observationDays": { "type": "integer", "minimum": 1 },
         "errorDays": { "type": "integer", "minimum": 1 },
+        "auditDays": { "type": "integer", "minimum": 1 },
         "cleanupIntervalSeconds": { "type": "integer", "minimum": 30 }
       }
     },

@@ -1164,7 +1164,7 @@ M0 已实现：
 - 保留期、限流阈值、探测并发、备份计划的只读展示（修改需改 values.yaml 并重启）。
 - 数据库状态、迁移版本、构建版本。
 - 备份状态与“立即备份”按钮（`GET/POST /api/v1/backup`）。
-- 审计记录查询尚未实现，当前依赖 Kubernetes 审计与反向代理访问日志。
+- 审计记录查询（`GET /api/v1/audit`），保留 180 天，仅记录路径、状态、来源地址和操作者头。
 
 ---
 
@@ -1191,6 +1191,8 @@ M0 已实现：
 | POST | `/api/v1/metrics/preview` | 映射预览，不落库 |
 | GET | `/api/v1/query` | 当前序列查询，参数 `metric`、`labels`、`start`、`end` |
 | GET | `/api/v1/events` | 事件查询，参数 `receiver_id`、`status`、`limit` |
+| POST | `/api/v1/events/{id}/preview` | 用已保存 payload 重放映射，不写库 |
+| GET | `/api/v1/audit` | 管理审计记录，参数 `limit`（1–500） |
 | GET | `/api/v1/status` | 运行状态、计数、数据源摘要 |
 | GET | `/api/v1/backup` | 备份计划与最近一次结果 |
 | POST | `/api/v1/backup` | 立即执行一次 `VACUUM INTO` 备份 |
@@ -1198,7 +1200,7 @@ M0 已实现：
 | GET | `/api/v1/rebuild/{job_id}` | 查询重建任务 |
 | GET | `/healthz` | 健康检查（三个监听端口都提供） |
 
-列表响应不使用统一 `items` 键：Receiver 为 `receivers`，指标为 `metrics`，事件为 `events`。M0 尚未实现 `/api/v1/errors`、`/api/v1/audit`、`/api/v1/series` 与分页参数，后续里程碑补齐。
+列表响应不使用统一 `items` 键：Receiver 为 `receivers`，指标为 `metrics`，事件为 `events`，审计为 `audit`。尚未实现 `/api/v1/errors`、`/api/v1/series` 与分页参数，后续里程碑补齐。
 
 ## 13.2 数据接收 API（8081）
 
@@ -1471,13 +1473,13 @@ v1 范围为 Phase 1–6。每个阶段结束时系统可运行，不做“最�
 - [x] metric_state 持久化与启动恢复。
 - [x] 乱序处理与陈旧事件。
 - [x] 保留期与清理任务。
-- [x] ingest_errors；[ ] 审计记录（后续版本）。
+- [x] ingest_errors；[x] 审计记录（`admin_audit` + `GET /api/v1/audit`）。
 
 验收：重复投递不重复计数；重启后计数与状态不变；乱序事件不覆盖新值。
 
 ## Phase 3：窗口与直方图
 
-- [x] Histogram（桶、sum、count；`_created` 暂不输出）。
+- [x] Histogram（桶、sum、count、`_created`）。
 - [x] 1h / 24h / 7d 窗口。
 - [x] 启动时从观测表重建窗口。
 - [x] 最后事件时间指标。
@@ -1502,7 +1504,7 @@ v1 范围为 Phase 1–6。每个阶段结束时系统可运行，不做“最�
 - [x] Receiver 管理（三种类型）。
 - [x] Metric Builder 与映射编辑器。
 - [x] Series Explorer。
-- [x] Event Viewer；[ ] 用历史事件重放预览。
+- [x] Event Viewer；[x] 用历史事件重放预览（保存的事件 payload 24 小时内有效）。
 
 验收：不修改代码即可完成“新建 Receiver → 配映射 → 看到指标”。
 

@@ -142,6 +142,7 @@ def test_collector_gauge_ordering_and_window_pruning() -> None:
     )
     assert first is not None
     key, series = first
+    assert series.created_at == now
     collector.apply(gauge, key, series)
 
     stale = collector.compute(

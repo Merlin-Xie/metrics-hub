@@ -18,6 +18,7 @@ data:
   MH_PAYLOAD_RETENTION_HOURS: {{ .Values.retention.payloadHours | quote }}
   MH_OBSERVATION_RETENTION_DAYS: {{ .Values.retention.observationDays | quote }}
   MH_ERROR_RETENTION_DAYS: {{ .Values.retention.errorDays | quote }}
+  MH_AUDIT_RETENTION_DAYS: {{ .Values.retention.auditDays | quote }}
   MH_CLEANUP_INTERVAL_SECONDS: {{ .Values.retention.cleanupIntervalSeconds | quote }}
   MH_BACKUP_ENABLED: {{ .Values.backup.enabled | quote }}
   MH_BACKUP_HOUR: {{ .Values.backup.hour | quote }}

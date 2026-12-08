@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from sqlalchemy import delete, select, update
 
 from app.engine.state.runtime import now_ms
-from app.storage.models import EventJournal, EventObservation, IngestError
+from app.storage.models import AdminAudit, EventJournal, EventObservation, IngestError
 
 log = logging.getLogger(__name__)
 
@@ -40,8 +40,9 @@ async def cleanup_once(state) -> dict[str, int]:
     observation_cutoff = current - settings.observation_retention_days * 86400_000
     payload_cutoff = current - settings.payload_retention_hours * 3600_000
     error_cutoff = current - settings.error_retention_days * 86400_000
+    audit_cutoff = current - settings.audit_retention_days * 86400_000
 
-    stats = {"observations": 0, "journal": 0, "errors": 0, "payloads": 0}
+    stats = {"observations": 0, "journal": 0, "errors": 0, "audit": 0, "payloads": 0}
     async with state.db.session() as session:
         stats["observations"] = await _drain(
             session, EventObservation, EventObservation.observed_at < observation_cutoff
@@ -50,6 +51,7 @@ async def cleanup_once(state) -> dict[str, int]:
             session, EventJournal, EventJournal.received_at < journal_cutoff
         )
         stats["errors"] = await _drain(session, IngestError, IngestError.created_at < error_cutoff)
+        stats["audit"] = await _drain(session, AdminAudit, AdminAudit.created_at < audit_cutoff)
 
         while True:
             ids = (

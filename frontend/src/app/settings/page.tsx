@@ -1,22 +1,28 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api, ApiError, type BackupInfo, type HubStatus } from "@/lib/api";
+import { api, ApiError, type AuditItem, type BackupInfo, type HubStatus } from "@/lib/api";
 import { formatBytes, formatDuration, formatTime } from "@/lib/format";
 import { Badge, Card, ErrorBox, Loading, PageHeader, Stat } from "@/components/ui";
 
 export default function SettingsPage() {
   const [status, setStatus] = useState<HubStatus | null>(null);
   const [backup, setBackup] = useState<BackupInfo | null>(null);
+  const [audit, setAudit] = useState<AuditItem[]>([]);
   const [error, setError] = useState("");
   const [backupError, setBackupError] = useState("");
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const load = async () => {
-    const [hub, backupInfo] = await Promise.all([api.status(), api.backupStatus()]);
+    const [hub, backupInfo, auditInfo] = await Promise.all([
+      api.status(),
+      api.backupStatus(),
+      api.audit(),
+    ]);
     setStatus(hub);
     setBackup(backupInfo);
+    setAudit(auditInfo.audit);
   };
 
   useEffect(() => {
@@ -101,7 +107,7 @@ export default function SettingsPage() {
                 <dt>错误记录</dt>
                 <dd>7 天</dd>
                 <dt>审计日志</dt>
-                <dd className="small muted">尚未实现，后续版本补充</dd>
+                <dd>180 天（仅元数据，不含请求体）</dd>
               </dl>
             </Card>
           </div>
@@ -147,11 +153,33 @@ export default function SettingsPage() {
 
           <div style={{ height: 16 }} />
 
+          <Card title="最近审计" subtitle="管理写操作，最近 50 条">
+            {audit.length === 0 ? (
+              <p className="small muted">还没有管理写操作。</p>
+            ) : (
+              <dl className="kv">
+                {audit.slice(0, 10).map((row) => (
+                  <div key={row.id} style={{ display: "contents" }}>
+                    <dt>
+                      {row.action} · {row.target_type}
+                      {row.target_id ? ` ${row.target_id.slice(0, 8)}` : ""}
+                    </dt>
+                    <dd className="small muted">
+                      {formatTime(row.created_at)} · {row.client_addr ?? "—"}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+          </Card>
+
+          <div style={{ height: 16 }} />
+
           <Card title="安全边界" subtitle="为什么没有登录页">
             <ul className="small muted" style={{ paddingLeft: 18, margin: 0 }}>
               <li>管理面与 ingest 分端口：数据来源工作负载无法访问管理 API。</li>
               <li>NetworkPolicy 默认拒绝，仅按端口放行必要来源。</li>
-              <li>管理写操作当前没有独立审计日志；依赖 K8s 审计和 API 访问日志。</li>
+              <li>管理写操作写入 admin_audit，仅记录路径、状态、来源地址与操作者头，不记录请求体。</li>
               <li>Receiver Token 只存 SHA-256 哈希，列表只展示前缀与最后使用时间。</li>
               <li>9090 只读，且不监听管理路由。</li>
             </ul>

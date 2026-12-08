@@ -57,6 +57,7 @@ async def _upsert_state(
     last_event_key: str | None,
     version: int,
     now: int,
+    created_at: int | None = None,
 ) -> None:
     row = await session.get(MetricState, (definition_id, key))
     if row is None:
@@ -64,7 +65,7 @@ async def _upsert_state(
             metric_id=definition_id,
             label_hash=key,
             labels=labels,
-            created_at=now,
+            created_at=created_at or now,
             updated_at=now,
             metric_version=version,
         )
@@ -201,6 +202,7 @@ async def ingest(
                             last_event_key=series.last_event_key,
                             version=definition.version,
                             now=now,
+                            created_at=series.created_at,
                         )
                         applied.append((definition, key, series))
 
