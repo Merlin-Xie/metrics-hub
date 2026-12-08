@@ -4,7 +4,13 @@ FROM registry.server.merlin.xin/library/node:24-alpine AS web
 WORKDIR /build/frontend
 ENV NEXT_TELEMETRY_DISABLED=1
 COPY frontend/package.json frontend/package-lock.json frontend/.npmrc ./
-RUN npm ci --no-audit --no-fund
+# Next falls back to downloading a native SWC tarball at build time when the
+# optional platform package was skipped. Install the matching binary explicitly
+# so the build does not depend on that ad-hoc download.
+RUN npm ci --no-audit --no-fund \
+    && SWC_ABI="$(node -p "process.report.getReport().header.glibcVersionRuntime ? 'gnu' : 'musl'")" \
+    && SWC_VERSION="$(node -p "require('next/package.json').version")" \
+    && npm install --no-save --no-package-lock --no-audit --no-fund "@next/swc-linux-x64-${SWC_ABI}@${SWC_VERSION}"
 COPY frontend/ ./
 RUN npm run build
 
