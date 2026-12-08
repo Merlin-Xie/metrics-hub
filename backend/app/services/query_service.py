@@ -20,26 +20,28 @@ def query_series(
     start: int | None = None,
     end: int | None = None,
 ) -> dict[str, Any]:
-    definition = next(
-        (item for item in state.registry.definitions_by_id.values() if item.name == metric_name),
-        None,
-    )
-    if definition is None:
+    definitions = [
+        item
+        for item in state.registry.definitions_by_id.values()
+        if item.name == metric_name
+    ]
+    if not definitions:
         return {"metric": metric_name, "series": [], "missing": True}
 
     samples = []
-    for series in state.collector.all_series(definition.definition_id):
-        if labels and any(series.labels.get(key) != value for key, value in labels.items()):
-            continue
-        if series.value is None:
-            continue
-        timestamp = series.last_event_ts or now_ms()
-        if start is not None and timestamp < start:
-            continue
-        if end is not None and timestamp > end:
-            continue
-        samples.append({"labels": series.labels, "value": series.value, "timestamp": timestamp})
-    return {"metric": definition.name, "type": definition.type, "series": samples}
+    for definition in definitions:
+        for series in state.collector.all_series(definition.definition_id):
+            if labels and any(series.labels.get(key) != value for key, value in labels.items()):
+                continue
+            if series.value is None:
+                continue
+            timestamp = series.last_event_ts or now_ms()
+            if start is not None and timestamp < start:
+                continue
+            if end is not None and timestamp > end:
+                continue
+            samples.append({"labels": series.labels, "value": series.value, "timestamp": timestamp})
+    return {"metric": metric_name, "type": definitions[0].type, "series": samples}
 
 
 async def _rebuild_definition(state, definition: DefinitionRuntime) -> dict[str, Any]:

@@ -285,6 +285,50 @@ async def rebuild_status(request: Request, job_id: str) -> dict[str, Any]:
     return {key: value for key, value in job.items() if key != "task"}
 
 
+@router.get("/events")
+async def list_events(request: Request) -> dict[str, Any]:
+    state = hub(request)
+    receiver_id = request.query_params.get("receiver_id")
+    status = request.query_params.get("status")
+    try:
+        limit = min(max(int(request.query_params.get("limit", "50")), 1), 200)
+    except ValueError as exc:
+        raise validation_failed("limit must be an integer", field="limit") from exc
+    statement = select(EventJournal).order_by(EventJournal.received_at.desc()).limit(limit)
+    if receiver_id:
+        statement = statement.where(EventJournal.receiver_id == receiver_id)
+    if status:
+        statement = statement.where(EventJournal.status == status)
+    async with state.db.session() as session:
+        rows = list((await session.execute(statement)).scalars())
+        counts: dict[str, int] = {}
+        if rows:
+            count_rows = await session.execute(
+                select(EventObservation.event_journal_id, func.count(EventObservation.id))
+                .where(EventObservation.event_journal_id.in_([row.id for row in rows]))
+                .group_by(EventObservation.event_journal_id)
+            )
+            counts = {key: value for key, value in count_rows.all() if key}
+    return {
+        "events": [
+            {
+                "id": row.id,
+                "receiver_id": row.receiver_id,
+                "event_key": row.event_key,
+                "payload_hash": row.payload_hash,
+                "event_timestamp": row.event_timestamp,
+                "received_at": row.received_at,
+                "processed_at": row.processed_at,
+                "mapping_version": row.mapping_version,
+                "status": row.status,
+                "payload": row.payload,
+                "observation_count": counts.get(row.id, 0),
+            }
+            for row in rows
+        ]
+    }
+
+
 @router.get("/status")
 async def status(request: Request) -> dict[str, Any]:
     state = hub(request)
@@ -303,7 +347,12 @@ async def status(request: Request) -> dict[str, Any]:
         "uptime_seconds": round(state.uptime_seconds(), 3),
         "receivers": receivers,
         "metric_definitions": definitions,
+        "active_metric_definitions": sum(
+            1 for definition in state.registry.definitions_by_id.values() if definition.enabled
+        ),
+        "series": sum(len(items) for items in state.collector.series.values()),
         "event_journal": journal,
         "event_observations": observations,
+        "last_event_at": max(state.collector.receiver_last_event.values(), default=None),
         "database": str(state.db.path),
     }
