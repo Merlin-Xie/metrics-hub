@@ -17,6 +17,16 @@ docker push registry.example.com/merlin/metrics-hub:0.1.0
 
 首次构建会下载 Node 与 Python 依赖；生产环境建议在 CI 中构建并固定不可变 tag。
 
+如果构建在下载 `@next/swc-linux-x64-*` 时出现 `ECONNRESET`，先重试一次：该包约
+47 MB，冷缓存时由 Verdaccio 回源 npmjs，首次失败较常见。持续失败再临时改用 host
+网络，并检查 Verdaccio 的 uplink 日志：
+
+```bash
+docker build --network=host -t registry.example.com/merlin/metrics-hub:0.1.0 .
+```
+
+宿主网络只改变构建阶段的下载路径，不影响运行镜像。
+
 ## 2. 安装 Helm Chart
 
 ```bash

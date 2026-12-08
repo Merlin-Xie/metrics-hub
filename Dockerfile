@@ -1,5 +1,3 @@
-# syntax=docker/dockerfile:1.7
-
 FROM registry.server.merlin.xin/library/node:24-alpine AS web
 WORKDIR /build/frontend
 ENV NEXT_TELEMETRY_DISABLED=1
