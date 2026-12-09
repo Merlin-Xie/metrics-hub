@@ -15,7 +15,6 @@ RUN npm run build
 FROM registry.server.merlin.xin/library/python:3.13-slim AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1 \
     MH_DATA_DIR=/data
 
 WORKDIR /app
@@ -26,7 +25,7 @@ COPY backend/pyproject.toml backend/README.md ./
 COPY backend/app ./app
 COPY backend/alembic.ini ./
 COPY backend/migrations ./migrations
-RUN pip install --no-cache-dir .
+RUN pip install .
 COPY --from=web /build/frontend/out ./app/web
 
 RUN mkdir -p /data && chown -R app:app /data
