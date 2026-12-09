@@ -1,0 +1,32 @@
+name: Build test image (dev)
+
+on:
+  push:
+    branches:
+      - dev
+
+jobs:
+  image:
+    runs-on: flint
+    container:
+      image: ${{ vars.HARBOR_DOMAIN }}/${{ vars.BUILDER_IMAGE }}:${{ vars.BUILDER_TAG }}
+    env:
+      HARBOR_DOMAIN: ${{ vars.HARBOR_DOMAIN }}
+      IMAGE: ${{ vars.HARBOR_DOMAIN }}/flint/windvane/metrics-hub:test
+    steps:
+      - name: checkout code
+        uses: actions/checkout@v4
+
+      - name: 构建 test 镜像
+        run: |
+          set -e
+          docker build -t "${IMAGE}" .
+
+      - name: 登录并推送 test 镜像
+        env:
+          HARBOR_USERNAME: ${{ secrets.HARBOR_ROBOT }}
+          HARBOR_PASSWORD: ${{ secrets.HARBOR_ROBOT_SECRET }}
+        run: |
+          set -e
+          printf '%s' "$HARBOR_PASSWORD" | docker login "$HARBOR_DOMAIN" --username "$HARBOR_USERNAME" --password-stdin
+          docker push "${IMAGE}"

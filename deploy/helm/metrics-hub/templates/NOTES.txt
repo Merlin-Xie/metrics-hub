@@ -1,0 +1,25 @@
+Merlin Metrics Hub {{ .Chart.AppVersion }} is deployed as one replica.
+
+Cluster-internal endpoints:
+
+  Admin UI / API   http://{{ include "metrics-hub.fullname" . }}.{{ .Release.Namespace }}.svc:{{ .Values.service.hubPort }}
+  Ingest           http://{{ include "metrics-hub.fullname" . }}.{{ .Release.Namespace }}.svc:{{ .Values.service.ingestPort }}
+  Metrics          http://{{ include "metrics-hub.fullname" . }}-metrics.{{ .Release.Namespace }}.svc:{{ .Values.service.metricsPort }}/metrics
+
+Point the Gitea webhook at the Ingest endpoint and use a Receiver token from
+the admin UI as `Authorization: Bearer <token>`.
+
+{{- if .Values.ingress.enabled }}
+
+Ingress hosts:
+{{- range .Values.ingress.hosts }}
+  {{ .host }}
+{{- end }}
+{{- end }}
+
+{{- if .Values.persistence.enabled }}
+
+Data is stored on PVC {{ include "metrics-hub.pvcName" . }} at /data. Back up the
+SQLite file before upgrades; the Deployment uses Recreate, so there is a short
+write gap during restarts.
+{{- end }}
