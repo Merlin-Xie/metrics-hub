@@ -25,7 +25,7 @@ COPY backend/pyproject.toml backend/README.md ./
 COPY backend/app ./app
 COPY backend/alembic.ini ./
 COPY backend/migrations ./migrations
-RUN pip install .
+RUN --mount=type=cache,target=/root/.cache/pip pip install .
 COPY --from=web /build/frontend/out ./app/web
 
 RUN mkdir -p /data && chown -R app:app /data
