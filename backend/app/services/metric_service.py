@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import conflict, not_found, validation_failed
@@ -12,7 +12,7 @@ from app.core.validation import validate_definition_payload
 from app.engine.mapper.validator import compile_mapping
 from app.engine.state.runtime import DefinitionRuntime, Registry, now_ms
 from app.services.receiver_service import get_receiver
-from app.storage.models import MetricDefinition
+from app.storage.models import EventObservation, MetricDefinition, MetricState
 
 
 def _runtime(row: MetricDefinition, compiled) -> DefinitionRuntime:
@@ -98,10 +98,12 @@ async def update_definition(
     for immutable in ("type", "aggregation", "window", "name"):
         if immutable in payload and payload[immutable] != getattr(row, immutable):
             raise validation_failed(f"{immutable} cannot be changed after creation", field=immutable)
+    invalidate = False
     if "mapping" in payload:
         compile_mapping(payload["mapping"])
         row.mapping_config = payload["mapping"]
         row.version += 1
+        invalidate = True
     if "buckets" in payload:
         buckets = payload["buckets"] or []
         if row.type != "histogram":
@@ -121,6 +123,8 @@ async def update_definition(
                 "mapping": row.mapping_config,
             }
             validated_buckets = validate_definition_payload(payload_for_validation)
+            if (row.buckets or []) != validated_buckets:
+                invalidate = True
             row.buckets = validated_buckets
     if "help" in payload:
         row.help = payload["help"]
@@ -130,6 +134,15 @@ async def update_definition(
         row.expose_last_event = bool(payload["expose_last_event"])
     row.updated_at = now_ms()
     await session.flush()
+    if invalidate:
+        # A mapping or histogram bucket change makes old label sets/buckets
+        # incompatible. Drop the series and its replay history rather than
+        # mixing old and new structures.
+        await session.execute(delete(MetricState).where(MetricState.metric_id == definition_id))
+        await session.execute(
+            delete(EventObservation).where(EventObservation.metric_id == definition_id)
+        )
+        collector.drop_definition(definition_id)
     compiled = compile_mapping(row.mapping_config)
     registry.upsert_definition(_runtime(row, compiled))
     return row

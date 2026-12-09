@@ -671,7 +671,7 @@ When a cardinality limit is hit, **existing series keep updating** and only new 
 
 - Bucket bounds are user-configured or default to `[0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300]`.
 - Bounds must be strictly increasing and positive, at most 30.
-- Changing bounds changes the series layout: state from the old `version` is discarded and rebuilt, and `_created` restarts, preventing a mixed distribution.
+- Changing bounds clears the metric's old series and observations, and `_created` restarts, preventing a mixed distribution.
 - Recovery must preserve `bucket_counts`, `sum`, and `count`, see §11.1.
 
 ---
@@ -1121,13 +1121,13 @@ These are exposed on 9090 with protected prefixes.
 
 ## 12.3 Metric Builder
 
-M0 implements:
+Current v0.1.0 implements:
 
 - Name, help, type, aggregation (gauge: instant/windowed; counter/histogram: cumulative), window, buckets.
 - Mapping JSON editor: `event_id`, `timestamp`, `each`, `labels[]`, `value`, `transform`, `value_map`.
 - Sample-payload preview: label sets, observation values, Prometheus output, without writing.
 
-Later milestones add: form and JSON modes, candidate-path extraction, and a visual label editor.
+Form and JSON modes are implemented; candidate-path extraction and a visual label editor are still pending.
 
 ## 12.4 Series Explorer
 
@@ -1269,7 +1269,7 @@ Note the actual port-forward path: the kubelet opens the connection, so the Pod 
 - `/ingest`: Bearer token with constant-time comparison; per-receiver rate limit (default 60/min, burst 120).
 - Body limit 1 MiB; JSON depth 32; array length limit 1000.
 - Reject non-JSON content types.
-- Management API: no application auth; relies on network isolation and RBAC.
+- Management API: no application auth by default; `MH_ADMIN_TOKEN` enables Bearer auth. Network isolation and RBAC remain the primary boundary.
 - All listeners bind `0.0.0.0`; isolation is enforced by NetworkPolicy. No Unix socket or sidecar.
 
 ## 14.4 Outbound (pull / probe)
@@ -1562,7 +1562,7 @@ v1 must therefore reserve:
 | Database | SQLite (WAL) |
 | Deployment | Kubernetes / Helm, single replica, Recreate |
 | Management access | `kubectl port-forward` |
-| Management auth | No application login; boundary is RBAC + NetworkPolicy |
+| Management auth | No application login by default; optional `MH_ADMIN_TOKEN` Bearer; boundary is RBAC + NetworkPolicy |
 | Source types | push / pull / probe |
 | Ingestion | `POST /ingest/{slug}` with Bearer token |
 | Token rotation | Incident response only; no scheduled rotation; 24h grace by default |

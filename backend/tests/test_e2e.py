@@ -1,4 +1,4 @@
-"""End-to-end tests covering the M0 vertical slice."""
+"""End-to-end tests covering the main ingest and query paths."""
 
 from __future__ import annotations
 
@@ -444,6 +444,7 @@ async def test_counter_update_accepts_empty_buckets(admin):
     )
     assert rejected.status_code == 422, rejected.text
 
+
 @pytest.mark.asyncio
 async def test_receiver_exposes_cluster_ingest_url(admin, hub):
     hub.settings.service_name = "metrics-hub"
@@ -454,3 +455,40 @@ async def test_receiver_exposes_cluster_ingest_url(admin, hub):
         receiver["ingest_absolute_url"]
         == "http://metrics-hub.monitoring.svc.cluster.local:8081/ingest/cluster-url"
     )
+
+
+@pytest.mark.asyncio
+async def test_mapping_change_clears_old_series(admin, ingest, metrics):
+    receiver = await make_receiver(admin, slug="clear-series")
+    created = await make_metric(admin, receiver["id"], name="clear_series_seconds")
+    token = auth(receiver["token"])
+    now = int(time.time() * 1000)
+
+    pushed = await ingest.post(
+        "/ingest/clear-series",
+        json=event(now, id="clear-1", duration=1.0),
+        headers=token,
+    )
+    assert pushed.status_code == 202, pushed.text
+    before = (await metrics.get("/metrics")).text
+    assert "clear_series_seconds{" in before
+
+    patched = await admin.patch(
+        f"/api/v1/metrics/{created['id']}",
+        json={
+            "mapping": {
+                "event_id": {"path": "$.id", "prefix": "evt-"},
+                "timestamp": {"path": "$.ts", "format": "unix_millis"},
+                "labels": [{"name": "job", "path": "$.job"}],
+                "value": {"path": "$.duration"},
+            }
+        },
+        headers=ADMIN,
+    )
+    assert patched.status_code == 200, patched.text
+
+    after = (await metrics.get("/metrics")).text
+    assert "clear_series_seconds{" not in after
+    queried = await admin.get("/api/v1/query?metric=clear_series_seconds", headers=ADMIN)
+    assert queried.status_code == 200
+    assert queried.json()["series"] == []

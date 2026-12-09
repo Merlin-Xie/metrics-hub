@@ -601,6 +601,7 @@ cd frontend && npm install && npm run build   # 产物在 frontend/out
 |---|---|
 | [`docs/merlin-metrics-hub-CN.md`](docs/merlin-metrics-hub-CN.md) | 中文架构、数据模型、API、安全与路线图 |
 | [`docs/merlin-metrics-hub-EN.md`](docs/merlin-metrics-hub-EN.md) | English architecture and design |
+| [`docs/structure.md`](docs/structure.md) | 实际仓库结构、模块边界与测试布局 |
 | [`deploy/README.md`](deploy/README.md) | 镜像、Helm、备份恢复、升级 |
 | [`deploy/examples/prometheus-scrape.md`](deploy/examples/prometheus-scrape.md) | Prometheus 手动抓取详细指南 |
 | [`deploy/examples/README.md`](deploy/examples/README.md) | Gitea、pull、probe、Grafana 示例 |
@@ -612,7 +613,7 @@ cd frontend && npm install && npm run build   # 产物在 frontend/out
 - 管理面默认无应用层登录；建议只在内网开放，并用 NetworkPolicy 限制来源。
 - 单副本、`Recreate` + RWO 卷；不支持多副本热切换。
 - pull/probe 只访问集群内免鉴权 HTTP 端点，受 SSRF 策略约束。
-- RKE2 实机验收、Docker 镜像构建、真实 Gitea 投递仍需在对应环境补做。
+- RKE2 实机验收和真实 Gitea → 集群内 Hub 的端到端投递仍需在对应环境补做；本地 Docker 镜像与容器已实测。
 
 ## 许可证
 

@@ -17,7 +17,6 @@ data/
 .tmpdl/
 .pip-cache/
 .wheels/
-tools/__pycache__/
 
 # Frontend build and dependencies
 frontend/node_modules/

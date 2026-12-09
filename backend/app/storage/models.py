@@ -1,4 +1,4 @@
-"""ORM models for the M0 vertical slice."""
+"""ORM models for the Metrics Hub schema."""
 
 from __future__ import annotations
 

@@ -478,7 +478,7 @@ function Builder() {
           <Card title="保存行为" subtitle="指标定义的不可变边界">
             <ul className="small muted" style={{ paddingLeft: 18, margin: 0 }}>
               <li>类型、聚合、窗口创建后不可修改；需要变更时新建指标并迁移序列。</li>
-              <li>Mapping 或桶变更后，后端会立即重建该指标的序列状态。</li>
+              <li>Mapping 或桶变更会清空该指标的旧序列与观测记录，从新结构重新开始。</li>
               <li>counter 的事件值按非负增量累加，重置按新基线处理。</li>
               <li>同一事件键 7 天内只接收一次，去重发生在映射之前。</li>
             </ul>

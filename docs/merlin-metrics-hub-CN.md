@@ -670,7 +670,7 @@ v1 只支持有限的四个算子，不引入通用表达式引擎：
 
 - 桶边界由用户配置或使用默认值：`[0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300]`。
 - 桶必须严格递增、为正数，最多 30 个。
-- 修改桶边界会改变系列结构：旧桶状态按 `version` 判定失效并重建，`_created` 重新计时，避免出现“历史桶数与新桶数混用”的错误分布。
+- 修改桶边界会清空该指标的旧序列与观测记录，`_created` 重新计时，避免出现“历史桶数与新桶数混用”的错误分布。
 - 恢复时需保留 `bucket_counts`、`sum`、`count`，见 §11.1。
 
 ---
@@ -1131,14 +1131,14 @@ HTTP 200
 
 ## 12.3 Metric Builder
 
-M0 已实现：
+当前 v0.1.0 已实现：
 
 - 指标名、Help、类型、聚合模式（gauge: instant/windowed；counter/histogram: cumulative）、窗口、桶。
 - Mapping JSON 编辑器：`event_id`、`timestamp`、`each`、`labels[]`、`value`、`transform`、`value_map`。
 - 示例 payload 预览：标签组合、观测值、Prometheus 输出，不写库。
-- 类型、聚合、窗口创建后不可修改；Mapping/桶变更后自动重建序列。
+- 类型、聚合、窗口创建后不可修改；Mapping/桶变更会清空旧序列与观测记录，从新结构重新开始。
 
-后续里程碑补充：表单与 JSON 双模式、从示例 payload 自动提取候选路径、标签映射可视化编辑器。
+已支持表单与 JSON 双模式；从示例 payload 自动提取候选路径、标签映射可视化编辑器仍待补。
 
 ## 12.4 Series Explorer
 
@@ -1280,7 +1280,7 @@ GET /healthz       存活检查
 - `/ingest`：Bearer Token，常量时间比较；按 Receiver 限流（默认 60 次/分钟，突发 120）。
 - 请求体上限 1 MiB；JSON 深度 32；数组长度上限 1000。
 - 拒绝非 JSON Content-Type。
-- 管理 API：无应用层鉴权，依赖网络隔离与 RBAC。
+- 管理 API：默认无应用层鉴权；设置 `MH_ADMIN_TOKEN` 后要求 Bearer。网络隔离与 RBAC 仍是主要边界。
 - 所有监听绑定 `0.0.0.0`，隔离由 NetworkPolicy 完成；不使用 Unix Socket 与 sidecar。
 
 ## 14.4 出站（pull / probe）
@@ -1567,7 +1567,7 @@ Prometheus ──▶ Gateway / Aggregator ──▶ Hub 实例 A（分片 0..N�
 | 数据库 | SQLite（WAL） |
 | 部署 | Kubernetes / Helm，单副本，Recreate |
 | 管理入口 | kubectl port-forward |
-| 管理鉴权 | 无应用层登录；边界为 RBAC + NetworkPolicy |
+| 管理鉴权 | 默认无应用层登录；可设 `MH_ADMIN_TOKEN` 启用 Bearer；边界为 RBAC + NetworkPolicy |
 | 数据来源 | push / pull / probe |
 | 数据接收 | `POST /ingest/{slug}` + Bearer Token |
 | Token 轮换 | 仅应急，不设定期轮换；默认宽限 24 小时 |

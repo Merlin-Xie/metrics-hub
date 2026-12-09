@@ -161,7 +161,7 @@ class Collector:
             series.updated_at = now
             return key, series
 
-        if definition.type == "gauge" or definition.type == "cancel":
+        if definition.type == "gauge":
             if current.last_event_ts is not None:
                 if observed_at < current.last_event_ts:
                     return None
