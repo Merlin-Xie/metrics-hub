@@ -412,3 +412,34 @@ async def test_cardinality_limit_rejects_only_new_series(admin, ingest, hub):
         headers=token,
     )
     assert existing.status_code == 202, existing.text
+
+@pytest.mark.asyncio
+async def test_counter_update_accepts_empty_buckets(admin):
+    receiver = await make_receiver(admin, slug="empty-buckets")
+    metric = await make_metric(
+        admin,
+        receiver["id"],
+        name="events_total",
+        type="counter",
+        aggregation="cumulative",
+        mapping={
+            "event_id": {"path": "$.id"},
+            "timestamp": {"path": "$.ts", "format": "unix_millis"},
+            "labels": [{"name": "job", "path": "$.job"}],
+            "value": {"constant": 1},
+        },
+    )
+
+    response = await admin.patch(
+        f"/api/v1/metrics/{metric['id']}",
+        json={"buckets": []},
+        headers=ADMIN,
+    )
+    assert response.status_code == 200, response.text
+
+    rejected = await admin.patch(
+        f"/api/v1/metrics/{metric['id']}",
+        json={"buckets": [1.0, 2.0]},
+        headers=ADMIN,
+    )
+    assert rejected.status_code == 422, rejected.text

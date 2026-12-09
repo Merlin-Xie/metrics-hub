@@ -103,18 +103,25 @@ async def update_definition(
         row.mapping_config = payload["mapping"]
         row.version += 1
     if "buckets" in payload:
+        buckets = payload["buckets"] or []
         if row.type != "histogram":
-            raise validation_failed("buckets are only valid for histogram metrics", field="buckets")
-        payload_for_validation = {
-            "name": row.name,
-            "type": row.type,
-            "aggregation": row.aggregation,
-            "window": row.window,
-            "buckets": payload["buckets"],
-            "mapping": row.mapping_config,
-        }
-        validated_buckets = validate_definition_payload(payload_for_validation)
-        row.buckets = validated_buckets
+            # The UI sends an empty list for every type; only a non-empty list
+            # is a real error for gauge/counter.
+            if buckets:
+                raise validation_failed(
+                    "buckets are only valid for histogram metrics", field="buckets"
+                )
+        else:
+            payload_for_validation = {
+                "name": row.name,
+                "type": row.type,
+                "aggregation": row.aggregation,
+                "window": row.window,
+                "buckets": buckets,
+                "mapping": row.mapping_config,
+            }
+            validated_buckets = validate_definition_payload(payload_for_validation)
+            row.buckets = validated_buckets
     if "help" in payload:
         row.help = payload["help"]
     if "enabled" in payload:
