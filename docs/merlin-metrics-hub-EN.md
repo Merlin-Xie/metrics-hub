@@ -486,6 +486,7 @@ Input (simplified Gitea `workflow_job`):
     "name": "build",
     "status": "success",
     "runner_name": "runner-01",
+    "labels": ["ubuntu-latest"],
     "started_at": "2026-12-08T01:00:00Z",
     "completed_at": "2026-12-08T01:02:06Z"
   },
@@ -502,7 +503,7 @@ Mapping:
   "labels": [
     {"name": "repository", "path": "$.repository.full_name", "max_length": 64},
     {"name": "workflow", "path": "$.workflow_job.name", "max_length": 64},
-    {"name": "runner", "path": "$.workflow_job.runner_name", "default": "unknown", "max_length": 64},
+    {"name": "runner_class", "path": "$.workflow_job.labels[0]", "default": "unknown", "max_length": 32},
     {"name": "status", "path": "$.workflow_job.status", "max_length": 32}
   ],
   "value": {
@@ -519,11 +520,17 @@ Mapping:
 Output:
 
 ```prometheus
-gitea_job_duration_seconds_bucket{repository="flint/myproject",workflow="build",runner="runner-01",status="success",le="120"} 1
-gitea_job_duration_seconds_bucket{repository="flint/myproject",workflow="build",runner="runner-01",status="success",le="+Inf"} 1
-gitea_job_duration_seconds_sum{repository="flint/myproject",workflow="build",runner="runner-01",status="success"} 126
-gitea_job_duration_seconds_count{repository="flint/myproject",workflow="build",runner="runner-01",status="success"} 1
+gitea_job_duration_seconds_bucket{repository="flint/myproject",workflow="build",runner_class="ubuntu-latest",status="success",le="120"} 1
+gitea_job_duration_seconds_bucket{repository="flint/myproject",workflow="build",runner_class="ubuntu-latest",status="success",le="+Inf"} 1
+gitea_job_duration_seconds_sum{repository="flint/myproject",workflow="build",runner_class="ubuntu-latest",status="success"} 126
+gitea_job_duration_seconds_count{repository="flint/myproject",workflow="build",runner_class="ubuntu-latest",status="success"} 1
 ```
+
+Do not map `runner_name`: Gitea may create a fresh runner per job, so every run produces
+a new series, hits the cardinality cap, and loses one `increase()` baseline per new
+series. Keep the runner name in the event payload for troubleshooting; if a runner
+dimension is required, use a separate low-cardinality gauge such as `gitea_runner_busy`
+keyed by a stable registered runner or runner pool.
 
 ## 6.2 Mapping Structure
 
@@ -666,6 +673,13 @@ Rules:
 | Observations per event | 100 | `422 too_many_observations` |
 
 When a cardinality limit is hit, **existing series keep updating** and only new series are rejected, so one bad label value cannot take down a metric.
+
+Use only **bounded, enumerable** dimensions as labels; never put a value that changes per event into a label:
+
+- Do not use: `runner_name`, `runner_id`, `job_id`, `run_id`, commit SHA, timestamps, Pod names.
+- Prefer: `repository`, `workflow`, `status`, `runner_class` (for example `ubuntu-latest`, `self-hosted`, `ephemeral`). `runner_class` comes from `workflow_job.labels[0]` with `default: "unknown"`.
+- Every new label combination creates a new counter/histogram series. Its first sample is the `increase()` baseline, so one increment is lost per new combination; unstable labels lose it constantly.
+- Keep per-run runner names and job IDs in the event payload for troubleshooting. If a runner dimension is required, use a separate low-cardinality gauge keyed by a stable registered runner or runner pool, not the job-duration histogram.
 
 ## 7.5 Histogram Buckets
 

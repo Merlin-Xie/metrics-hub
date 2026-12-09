@@ -483,6 +483,7 @@ pull 与 probe 让平台主动访问用户填写的 URL，这是设计内的能�
     "name": "build",
     "status": "success",
     "runner_name": "runner-01",
+    "labels": ["ubuntu-latest"],
     "started_at": "2026-12-08T01:00:00Z",
     "completed_at": "2026-12-08T01:02:06Z"
   },
@@ -499,7 +500,7 @@ pull 与 probe 让平台主动访问用户填写的 URL，这是设计内的能�
   "labels": [
     {"name": "repository", "path": "$.repository.full_name", "max_length": 64},
     {"name": "workflow", "path": "$.workflow_job.name", "max_length": 64},
-    {"name": "runner", "path": "$.workflow_job.runner_name", "default": "unknown", "max_length": 64},
+    {"name": "runner_class", "path": "$.workflow_job.labels[0]", "default": "unknown", "max_length": 32},
     {"name": "status", "path": "$.workflow_job.status", "max_length": 32}
   ],
   "value": {
@@ -516,11 +517,16 @@ pull 与 probe 让平台主动访问用户填写的 URL，这是设计内的能�
 输出：
 
 ```prometheus
-gitea_job_duration_seconds_bucket{repository="flint/myproject",workflow="build",runner="runner-01",status="success",le="120"} 1
-gitea_job_duration_seconds_bucket{repository="flint/myproject",workflow="build",runner="runner-01",status="success",le="+Inf"} 1
-gitea_job_duration_seconds_sum{repository="flint/myproject",workflow="build",runner="runner-01",status="success"} 126
-gitea_job_duration_seconds_count{repository="flint/myproject",workflow="build",runner="runner-01",status="success"} 1
+gitea_job_duration_seconds_bucket{repository="flint/myproject",workflow="build",runner_class="ubuntu-latest",status="success",le="120"} 1
+gitea_job_duration_seconds_bucket{repository="flint/myproject",workflow="build",runner_class="ubuntu-latest",status="success",le="+Inf"} 1
+gitea_job_duration_seconds_sum{repository="flint/myproject",workflow="build",runner_class="ubuntu-latest",status="success"} 126
+gitea_job_duration_seconds_count{repository="flint/myproject",workflow="build",runner_class="ubuntu-latest",status="success"} 1
 ```
+
+不要映射 `runner_name`：它可能是每个 Job 临时创建的名字，会为每次运行生成一条新
+series，既触发基数上限，又让 `increase()` 每次丢一个基线。`runner_name` 仍保留在
+Event Viewer 的 payload 中；需要 runner 维度时，用独立的 `gitea_runner_busy` 这类
+低基数 gauge，并按稳定的注册 runner / runner pool 聚合。
 
 ## 6.2 映射配置结构
 
@@ -665,6 +671,19 @@ v1 只支持有限的四个算子，不引入通用表达式引擎：
 | 单事件观测数 | 100 | 返回 `422 too_many_observations` |
 
 超出基数上限时，**已有系列继续更新**，只拒绝新增系列，避免一个坏标签把整个指标打死。
+
+标签只放**有界、可枚举**的维度，不要把每次事件都变化的唯一值放进去：
+
+- 禁止：`runner_name`、`runner_id`、`job_id`、`run_id`、commit SHA、时间戳、Pod 名。
+- 推荐：`repository`、`workflow`、`status`、`runner_class`（如 `ubuntu-latest`、
+  `self-hosted`、`ephemeral`），其中 `runner_class` 来自
+  `workflow_job.labels[0]`，并用 `default: "unknown"` 兜底。
+- Counter/Histogram 的每个新 label 组合都会产生一条新 series，它的第一条样本
+  是 `increase()` 的基线，因此每出现一个新组合就会少计一次增量；标签越不稳定，
+  丢失越频繁。
+- 单次运行的 runner 名、job id 等排查信息保留在 Event Viewer 的原始 payload 中；
+  如果确实需要 runner 维度，应使用独立的低基数 gauge（如按注册 runner 或
+  runner pool），不要把它加到 job 时长直方图上。
 
 ## 7.5 Histogram 桶
 

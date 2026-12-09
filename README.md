@@ -369,7 +369,10 @@ curl -sS -X POST http://127.0.0.1:8080/api/v1/receivers \
 - 指标类型/聚合/窗口创建后不可修改，需要新建指标；
 - `counter` 名称必须以 `_total` 结尾；`histogram` 不能以
   `_bucket/_sum/_count/_created` 结尾；
-- 标签最多 16 个，值最长 128，单指标系列上限默认 5000。
+- 标签最多 16 个，值最长 128，单指标系列上限默认 5000；
+- 不要把 `runner_name`、`job_id`、commit SHA 等每次变化的值放进 label。需要 runner
+  维度时用有界的 `runner_class`（如 `workflow_job.labels[0]`，默认 `unknown`）；
+  每个新 label 组合都会新建 series，并丢掉一次 `increase()` 基线。
 
 保存前用 **预览** 验证 Mapping。预览只执行映射，不写数据库；右侧会显示
 `event_id`、观测值和 Prometheus 文本。示例 payload 可以先用：
