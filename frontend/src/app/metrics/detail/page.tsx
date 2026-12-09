@@ -118,7 +118,9 @@ function Builder() {
     if (form.type !== "histogram") return null;
     const values = form.buckets
       .split(",")
-      .map((item) => Number(item.trim()))
+      .map((item) => item.trim())
+      .filter((item) => item.length > 0)
+      .map((item) => Number(item))
       .filter((value) => Number.isFinite(value));
     return values.length > 0 ? values : null;
   }
