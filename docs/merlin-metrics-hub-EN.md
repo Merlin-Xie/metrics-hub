@@ -498,7 +498,11 @@ Mapping:
 
 ```json
 {
-  "event_id": {"path": "$.workflow_job.id", "prefix": "gitea-job-"},
+  "event_id": {
+    "path": "$.workflow_job.id",
+    "prefix": "gitea-job-",
+    "extra": ["$.action", "$.workflow_job.status"]
+  },
   "timestamp": {"path": "$.workflow_job.completed_at", "format": "iso8601"},
   "labels": [
     {"name": "repository", "path": "$.repository.full_name", "max_length": 64},
@@ -532,11 +536,19 @@ series. Keep the runner name in the event payload for troubleshooting; if a runn
 dimension is required, use a separate low-cardinality gauge such as `gitea_runner_busy`
 keyed by a stable registered runner or runner pool.
 
+`event_id` must distinguish job state transitions. Gitea sends the same job as
+`queued`, `waiting`, `in_progress`, and `completed`; using only
+`workflow_job.id` makes later states look like "same key, different payload" and
+returns `409 idempotency_conflict`. Adding `action` and `status` through `extra`
+gives each state its own key (for example
+`gitea-job-12345-in_progress-in_progress`), while retries of one state still
+deduplicate.
+
 ## 6.2 Mapping Structure
 
 | Field | Required | Description |
 |---|---|---|
-| `event_id` | No | Event key source; `path` plus optional `prefix`. Falls back to the payload hash |
+| `event_id` | No | Event key source; `path` plus optional `prefix`/`extra`/`delimiter`. Falls back to the payload hash |
 | `timestamp` | No | Event time; `format` is `iso8601`, `unix_seconds`, or `unix_millis`. Defaults to receive time |
 | `each` | No | Array fan-out path, e.g. `$.commits[*]` |
 | `labels` | Yes | At most 16 labels |
@@ -774,9 +786,11 @@ Alerts should use this to detect stale values rather than relying on Prometheus 
 
 Every pushed event needs a stable key:
 
-- When `event_id` is configured, the key is `prefix + value`.
+- When `event_id` is configured, the key is `prefix` plus the `path` and `extra`
+  values joined by `delimiter`; if any part is missing, fall back to the payload hash.
 - Otherwise it is the SHA-256 of the canonicalized payload (stable regardless of field order).
-- The key is unique within a receiver.
+- The key is unique within a receiver. If one object emits multiple state updates, the
+  state field must be included in `extra`; otherwise later states hit an idempotency conflict.
 
 Pull produces no event key and is not deduplicated. Probe produces no events.
 
@@ -1216,7 +1230,7 @@ Content-Type: application/json
 Response:
 
 ```json
-{"status":"accepted","event_key":"gitea-job-12345","observations":2,"duplicate":false}
+{"status":"accepted","event_key":"gitea-job-12345-completed-success","observations":2,"duplicate":false}
 ```
 
 ## 13.3 Metrics Endpoint (9090)

@@ -18,6 +18,11 @@ class EventIdSpec(BaseModel):
 
     path: str
     prefix: str = ""
+    # Additional paths appended to the key, e.g. an action/status field.
+    # This lets state transitions of the same object remain distinct while
+    # retries of one transition still deduplicate.
+    extra: list[str] = Field(default_factory=list)
+    delimiter: str = "-"
 
 
 class TimestampSpec(BaseModel):
@@ -90,6 +95,7 @@ class CompiledValue:
 class CompiledMapping:
     event_id: EventIdSpec | None
     event_id_path: JsonPath | None
+    event_id_extra_paths: tuple[JsonPath, ...]
     timestamp: TimestampSpec | None
     timestamp_path: JsonPath | None
     each: JsonPath | None

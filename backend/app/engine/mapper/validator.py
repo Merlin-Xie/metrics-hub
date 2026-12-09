@@ -142,6 +142,7 @@ def compile_mapping(raw: dict[str, Any]) -> CompiledMapping:
         )
 
     event_id_path = None
+    event_id_extra_paths: tuple[JsonPath, ...] = ()
     if config.event_id is not None:
         event_id_path = _parse_path(config.event_id.path, "event_id.path")
         if len(config.event_id.prefix) > 64:
@@ -149,6 +150,20 @@ def compile_mapping(raw: dict[str, Any]) -> CompiledMapping:
                 "event_id prefix is too long",
                 _details("event_id.prefix", "at most 64 characters"),
             )
+        if len(config.event_id.extra) > 4:
+            raise validation_failed(
+                "event_id.extra accepts at most 4 paths",
+                _details("event_id.extra", "too many paths"),
+            )
+        if len(config.event_id.delimiter) > 8:
+            raise validation_failed(
+                "event_id.delimiter is too long",
+                _details("event_id.delimiter", "at most 8 characters"),
+            )
+        event_id_extra_paths = tuple(
+            _parse_path(path, f"event_id.extra[{index}]")
+            for index, path in enumerate(config.event_id.extra)
+        )
 
     timestamp_path = None
     if config.timestamp is not None:
@@ -159,6 +174,7 @@ def compile_mapping(raw: dict[str, Any]) -> CompiledMapping:
     return CompiledMapping(
         event_id=config.event_id,
         event_id_path=event_id_path,
+        event_id_extra_paths=event_id_extra_paths,
         timestamp=config.timestamp,
         timestamp_path=timestamp_path,
         each=each,

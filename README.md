@@ -343,7 +343,11 @@ curl -sS -X POST http://127.0.0.1:8080/api/v1/receivers \
   "aggregation": "cumulative",
   "buckets": [30, 60, 120, 300, 600, 1800],
   "mapping": {
-    "event_id": {"path": "$.workflow_job.id", "prefix": "gitea-job-"},
+    "event_id": {
+      "path": "$.workflow_job.id",
+      "prefix": "gitea-job-",
+      "extra": ["$.action", "$.workflow_job.status"]
+    },
     "timestamp": {"path": "$.workflow_job.completed_at", "format": "iso8601"},
     "labels": [
       {"name": "repository", "path": "$.repository.full_name", "max_length": 64},
@@ -364,7 +368,12 @@ curl -sS -X POST http://127.0.0.1:8080/api/v1/receivers \
 
 关键点：
 
-- `event_id` 用于幂等：同一 `workflow_job.id` 7 天内重复投递只接收一次；
+- `event_id` 用于幂等，但必须区分状态变化：同一个 Job 会依次收到 `queued`、
+  `waiting`、`in_progress`、`completed`，只用 `workflow_job.id` 会让后一次状态
+  被当成“同键不同 payload”拒绝并返回 `409 idempotency_conflict`。用 `extra`
+  追加 `action` 和 `status` 后，键类似
+  `gitea-job-12345-in_progress-in_progress`：同一状态的重试仍然去重，不同状态
+  正常接收；
 - `timestamp_diff` 用完成时间减开始时间，单位秒；
 - 指标类型/聚合/窗口创建后不可修改，需要新建指标；
 - `counter` 名称必须以 `_total` 结尾；`histogram` 不能以

@@ -41,6 +41,43 @@ def test_mapper_each_scale_and_labels() -> None:
     ]
 
 
+def test_event_id_can_include_transition_parts() -> None:
+    mapping = compile_mapping(
+        {
+            "event_id": {
+                "path": "$.workflow_job.id",
+                "prefix": "gitea-job-",
+                "extra": ["$.action", "$.workflow_job.status"],
+            },
+            "labels": [{"name": "repository", "path": "$.repository.full_name"}],
+            "value": {"path": "$.duration_ms"},
+        }
+    )
+    queued = map_event(
+        {
+            "action": "queued",
+            "workflow_job": {"id": 42, "status": "queued"},
+            "repository": {"full_name": "a/b"},
+            "duration_ms": 10,
+        },
+        mapping,
+        emitted_at_ms=0,
+    )
+    completed = map_event(
+        {
+            "action": "completed",
+            "workflow_job": {"id": 42, "status": "completed"},
+            "repository": {"full_name": "a/b"},
+            "duration_ms": 10,
+        },
+        mapping,
+        emitted_at_ms=0,
+    )
+    assert queued.event_id == "gitea-job-42-queued-queued"
+    assert completed.event_id == "gitea-job-42-completed-completed"
+    assert queued.event_id != completed.event_id
+
+
 def test_mapper_timestamp_diff_and_value_map() -> None:
     mapping = compile_mapping(
         {

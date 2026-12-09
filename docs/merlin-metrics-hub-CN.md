@@ -495,7 +495,11 @@ pull 与 probe 让平台主动访问用户填写的 URL，这是设计内的能�
 
 ```json
 {
-  "event_id": {"path": "$.workflow_job.id", "prefix": "gitea-job-"},
+  "event_id": {
+    "path": "$.workflow_job.id",
+    "prefix": "gitea-job-",
+    "extra": ["$.action", "$.workflow_job.status"]
+  },
   "timestamp": {"path": "$.workflow_job.completed_at", "format": "iso8601"},
   "labels": [
     {"name": "repository", "path": "$.repository.full_name", "max_length": 64},
@@ -528,11 +532,18 @@ series，既触发基数上限，又让 `increase()` 每次丢一个基线。`ru
 Event Viewer 的 payload 中；需要 runner 维度时，用独立的 `gitea_runner_busy` 这类
 低基数 gauge，并按稳定的注册 runner / runner pool 聚合。
 
+`event_id` 必须区分 Job 的状态变化。Gitea 会为同一个 Job 依次发送 `queued`、
+`waiting`、`in_progress`、`completed` 等 webhook；只用 `workflow_job.id` 会让
+后续状态被视为“同键不同 payload”，返回
+`409 idempotency_conflict`。用 `extra` 追加 `action` 与 `status` 后，每个状态
+得到独立事件键（如 `gitea-job-12345-in_progress-in_progress`），而同一状态的
+重复投递仍按同一键去重。
+
 ## 6.2 映射配置结构
 
 | 字段 | 必填 | 说明 |
 |---|---|---|
-| `event_id` | 否 | 事件键来源；`path` 与 `prefix` 组合，缺省时使用 payload 哈希 |
+| `event_id` | 否 | 事件键来源；`path` + 可选 `prefix`/`extra`/`delimiter` 组合，缺省时使用 payload 哈希 |
 | `timestamp` | 否 | 事件时间；`format` 支持 `iso8601`、`unix_seconds`、`unix_millis`；缺省使用接收时间 |
 | `each` | 否 | 数组扇出路径，如 `$.commits[*]` |
 | `labels` | 是 | 标签数组，最多 16 个 |
@@ -789,9 +800,11 @@ gitea_runner_busy_last_event_timestamp_seconds{runner="runner-01"} 1796550000
 
 每个推送事件需要一个稳定的事件键：
 
-- 若映射配置提供 `event_id`，键为 `prefix + value`。
+- 若映射配置提供 `event_id`，键为 `prefix` + `path` 与 `extra` 各段用 `delimiter`
+  连接后的值；任一段缺失则退回 payload 哈希。
 - 否则使用规范化 payload 的 SHA-256（键稳定、与字段顺序无关）。
-- 事件键在 Receiver 内唯一。
+- 事件键在 Receiver 内唯一。一个对象有多次状态推送时，必须把状态字段加入
+  `extra`；否则后续状态会触发幂等冲突。
 
 pull 不生成事件键，也不参与去重；probe 不产生事件。
 
@@ -1232,7 +1245,7 @@ Content-Type: application/json
 响应体：
 
 ```json
-{"status":"accepted","event_key":"gitea-job-12345","observations":2,"duplicate":false}
+{"status":"accepted","event_key":"gitea-job-12345-completed-success","observations":2,"duplicate":false}
 ```
 
 ## 13.3 指标出口（9090）

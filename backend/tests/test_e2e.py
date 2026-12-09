@@ -64,6 +64,51 @@ def event(now: int, **overrides):
 
 
 @pytest.mark.asyncio
+async def test_event_id_state_transitions_are_distinct(admin, ingest):
+    receiver = await make_receiver(admin, slug="transitions")
+    await make_metric(
+        admin,
+        receiver["id"],
+        name="transition_total",
+        type="counter",
+        aggregation="cumulative",
+        mapping={
+            "event_id": {
+                "path": "$.id",
+                "prefix": "job-",
+                "extra": ["$.state"],
+            },
+            "value": {"path": "$.value"},
+        },
+    )
+    token = auth(receiver["token"])
+
+    queued = await ingest.post(
+        "/ingest/transitions",
+        json={"id": "7", "state": "queued", "value": 1},
+        headers=token,
+    )
+    assert queued.status_code == 202, queued.text
+    assert queued.json()["event_key"] == "job-7-queued"
+
+    completed = await ingest.post(
+        "/ingest/transitions",
+        json={"id": "7", "state": "completed", "value": 2},
+        headers=token,
+    )
+    assert completed.status_code == 202, completed.text
+    assert completed.json()["event_key"] == "job-7-completed"
+
+    retry = await ingest.post(
+        "/ingest/transitions",
+        json={"id": "7", "state": "completed", "value": 2},
+        headers=token,
+    )
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["status"] == "duplicate"
+
+
+@pytest.mark.asyncio
 async def test_gauge_dedup_conflict_and_ordering(admin, ingest, metrics, hub):
     receiver = await make_receiver(admin)
     await make_metric(admin, receiver["id"])
