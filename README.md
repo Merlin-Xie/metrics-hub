@@ -114,6 +114,27 @@ serviceMonitor:
 如果集群没有 Prometheus Operator/ServiceMonitor CRD，把
 `serviceMonitor.enabled` 设为 `false`，按第 2 节的静态配置处理。
 
+serviceMonitor的labels获取：
+
+```
+# 找到集群里的 Prometheus CR
+kubectl get prometheus -A
+
+# 看这个 Prometheus 实际生效的 selector
+kubectl -n {namespace} get prometheus {prometheus-CR-name} -o jsonpath='{.spec.serviceMonitorSelector}{"\n"}{.spec.serviceMonitorNamespaceSelector}{"\n"}'
+
+# 或者直接打开
+kubectl -n {namespace} get prometheus {prometheus-CR-name} -o yaml
+
+# 重点看
+spec:
+  serviceMonitorSelector:
+    matchLabels:
+      release: monitoring
+  serviceMonitorNamespaceSelector: {}
+
+```
+
 ### 1.3 构建并推送镜像
 
 在仓库根目录：

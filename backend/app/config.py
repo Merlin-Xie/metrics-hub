@@ -25,6 +25,13 @@ class Settings(BaseSettings):
     metrics_port: int = 9090
     host: str = "0.0.0.0"
 
+    # Cluster identity used to render an absolute ingest URL in the UI.
+    # In Kubernetes the chart sets both; locally they stay empty and the UI
+    # falls back to the browser origin.
+    service_name: str = ""
+    namespace: str = ""
+    ingest_advertise_url: str = ""
+
     log_level: str = "info"
     debug: bool = False
     admin_token: str | None = None
@@ -56,6 +63,18 @@ class Settings(BaseSettings):
     @property
     def database_file(self) -> Path:
         return (self.db_path or self.data_dir / "metrics_hub.db").resolve()
+
+    @property
+    def ingest_base_url(self) -> str:
+        """Absolute base URL for ingest, or "" when running outside Kubernetes."""
+        if self.ingest_advertise_url:
+            return self.ingest_advertise_url.rstrip("/")
+        if self.service_name and self.namespace:
+            return (
+                f"http://{self.service_name}.{self.namespace}.svc.cluster.local:"
+                f"{self.ingest_port}"
+            )
+        return ""
 
     @property
     def max_body_bytes(self) -> int:

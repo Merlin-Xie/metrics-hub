@@ -443,3 +443,14 @@ async def test_counter_update_accepts_empty_buckets(admin):
         headers=ADMIN,
     )
     assert rejected.status_code == 422, rejected.text
+
+@pytest.mark.asyncio
+async def test_receiver_exposes_cluster_ingest_url(admin, hub):
+    hub.settings.service_name = "metrics-hub"
+    hub.settings.namespace = "monitoring"
+    hub.settings.ingest_port = 8081
+    receiver = await make_receiver(admin, slug="cluster-url")
+    assert (
+        receiver["ingest_absolute_url"]
+        == "http://metrics-hub.monitoring.svc.cluster.local:8081/ingest/cluster-url"
+    )

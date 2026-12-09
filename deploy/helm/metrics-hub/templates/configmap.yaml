@@ -6,20 +6,22 @@ metadata:
     {{- include "metrics-hub.labels" . | nindent 4 }}
 data:
   MH_DATA_DIR: /data
+  MH_INGEST_PORT: {{ .Values.service.ingestPort | int | quote }}
+  MH_INGEST_ADVERTISE_URL: {{ .Values.hub.ingestAdvertiseUrl | quote }}
   MH_LOG_LEVEL: {{ .Values.hub.logLevel | quote }}
   MH_DEBUG: {{ .Values.hub.debug | quote }}
-  MH_BODY_LIMIT_BYTES: {{ .Values.hub.bodyLimitBytes | quote }}
-  MH_MAX_OBSERVATIONS_PER_EVENT: {{ .Values.hub.maxObservationsPerEvent | quote }}
-  MH_MAX_SERIES_PER_METRIC: {{ .Values.hub.maxSeriesPerMetric | quote }}
-  MH_MAX_SERIES_GLOBAL: {{ .Values.hub.maxSeriesGlobal | quote }}
-  MH_MAX_LABELS_PER_METRIC: {{ .Values.hub.maxLabelsPerMetric | quote }}
-  MH_MAX_LABEL_LENGTH: {{ .Values.hub.maxLabelLength | quote }}
-  MH_EVENT_RETENTION_DAYS: {{ .Values.retention.eventDays | quote }}
-  MH_PAYLOAD_RETENTION_HOURS: {{ .Values.retention.payloadHours | quote }}
-  MH_OBSERVATION_RETENTION_DAYS: {{ .Values.retention.observationDays | quote }}
-  MH_ERROR_RETENTION_DAYS: {{ .Values.retention.errorDays | quote }}
-  MH_AUDIT_RETENTION_DAYS: {{ .Values.retention.auditDays | quote }}
-  MH_CLEANUP_INTERVAL_SECONDS: {{ .Values.retention.cleanupIntervalSeconds | quote }}
+  MH_BODY_LIMIT_BYTES: {{ .Values.hub.bodyLimitBytes | int | quote }}
+  MH_MAX_OBSERVATIONS_PER_EVENT: {{ .Values.hub.maxObservationsPerEvent | int | quote }}
+  MH_MAX_SERIES_PER_METRIC: {{ .Values.hub.maxSeriesPerMetric | int | quote }}
+  MH_MAX_SERIES_GLOBAL: {{ .Values.hub.maxSeriesGlobal | int | quote }}
+  MH_MAX_LABELS_PER_METRIC: {{ .Values.hub.maxLabelsPerMetric | int | quote }}
+  MH_MAX_LABEL_LENGTH: {{ .Values.hub.maxLabelLength | int | quote }}
+  MH_EVENT_RETENTION_DAYS: {{ .Values.retention.eventDays | int | quote }}
+  MH_PAYLOAD_RETENTION_HOURS: {{ .Values.retention.payloadHours | int | quote }}
+  MH_OBSERVATION_RETENTION_DAYS: {{ .Values.retention.observationDays | int | quote }}
+  MH_ERROR_RETENTION_DAYS: {{ .Values.retention.errorDays | int | quote }}
+  MH_AUDIT_RETENTION_DAYS: {{ .Values.retention.auditDays | int | quote }}
+  MH_CLEANUP_INTERVAL_SECONDS: {{ .Values.retention.cleanupIntervalSeconds | int | quote }}
   MH_BACKUP_ENABLED: {{ .Values.backup.enabled | quote }}
-  MH_BACKUP_HOUR: {{ .Values.backup.hour | quote }}
-  MH_BACKUP_RETENTION: {{ .Values.backup.retention | quote }}
+  MH_BACKUP_HOUR: {{ .Values.backup.hour | int | quote }}
+  MH_BACKUP_RETENTION: {{ .Values.backup.retention | int | quote }}

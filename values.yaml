@@ -1,0 +1,118 @@
+# Default values for metrics-hub.
+# This chart runs the single-replica v1 topology: one Pod, one SQLite file,
+# one PVC. Do not increase replicaCount without changing the state backend.
+
+replicaCount: 1
+
+image:
+  repository: registry.server.merlin.xin/flint/windvane/metrics-hub
+  # Immutable tag recommended; defaults to Chart.appVersion when empty.
+  tag: "test"
+  pullPolicy: Always
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext:
+  fsGroup: 10001
+  fsGroupChangePolicy: OnRootMismatch
+
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
+  readOnlyRootFilesystem: false
+
+service:
+  type: ClusterIP
+  annotations: {}
+  hubPort: 8080
+  ingestPort: 8081
+  metricsPort: 9090
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  # The admin UI and management API live on the hub port only.
+  # Keep the ingest port cluster-internal; expose it through a separate
+  # host/path only if your Git server cannot reach the cluster network.
+  hosts:
+    - host: metrics-hub.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+          service: hub
+  tls: []
+
+persistence:
+  enabled: true
+  storageClass: "longhorn-database-2"
+  accessMode: ReadWriteOnce
+  size: 5Gi
+  existingClaim: ""
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: "500m"
+    memory: 512Mi
+
+retention:
+  eventDays: 7
+  payloadHours: 24
+  observationDays: 7
+  errorDays: 7
+  auditDays: 180
+  cleanupIntervalSeconds: 600
+
+backup:
+  # Daily in-process `VACUUM INTO` on the same PVC. Keep disabled until the
+  # volume has room for retention+1 copies.
+  enabled: true
+  hour: 3
+  retention: 7
+
+serviceMonitor:
+  enabled: true
+  interval: 30s
+  scrapeTimeout: 10s
+  # Match the Prometheus serviceMonitorSelector, e.g. {release: kube-prometheus-stack}.
+  labels: 
+    release: monitoring
+
+networkPolicy:
+  enabled: false
+  # Each entry is a NetworkPolicy ingress rule. An empty `from` allows every
+  # source on those ports. Restrict to your Git server / monitoring namespace.
+  ingress:
+    - from: []
+      ports:
+        - 8080
+        - 8081
+  metrics:
+    - from: []
+      port: 9090
+  # Egress is left open by default so pull/probe targets inside the LAN work.
+  # Add restrictive rules here if the hub only probes known addresses.
+  egress:
+    - {}
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
