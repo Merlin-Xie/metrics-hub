@@ -44,6 +44,7 @@
       "properties": {
         "adminToken": { "type": "string" },
         "existingAdminSecret": { "type": "string" },
+        "ingestAdvertiseUrl": { "type": "string" },
         "debug": { "type": "boolean" },
         "logLevel": { "type": "string", "enum": ["debug", "info", "warning", "error"] }
       }

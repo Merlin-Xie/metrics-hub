@@ -54,6 +54,7 @@ Receiver Token 存在 SQLite 中，不放进 Helm values。
 | `persistence.storageClass` | `""` | 使用集群默认 StorageClass |
 | `hub.adminToken` | `""` | 可选管理 API Token |
 | `hub.existingAdminSecret` | `""` | 已有 Secret，key 为 `admin-token` |
+| `hub.ingestAdvertiseUrl` | `""` | UI 展示的 ingest 基地址；留空自动用 `<service>.<namespace>.svc.cluster.local:<ingestPort>` |
 | `ingress.enabled` | `false` | 只建议暴露 hub 端口 |
 | `serviceMonitor.enabled` | `false` | 需要 Prometheus Operator CRD |
 | `networkPolicy.enabled` | `false` | 默认关闭，避免误阻断拉取/探测 |

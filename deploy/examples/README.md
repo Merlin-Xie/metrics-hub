@@ -20,12 +20,16 @@
 
 ```json
 {
-  "event_id": {"path": "$.workflow_job.id", "prefix": "gitea-job-"},
+  "event_id": {
+    "path": "$.workflow_job.id",
+    "prefix": "gitea-job-",
+    "extra": ["$.action", "$.workflow_job.status"]
+  },
   "timestamp": {"path": "$.workflow_job.completed_at", "format": "iso8601"},
   "labels": [
     {"name": "repository", "path": "$.repository.full_name", "max_length": 64},
     {"name": "workflow", "path": "$.workflow_job.name", "max_length": 64},
-    {"name": "runner", "path": "$.workflow_job.runner_name", "default": "unknown", "max_length": 64},
+    {"name": "runner_class", "path": "$.workflow_job.labels[0]", "default": "unknown", "max_length": 32},
     {"name": "status", "path": "$.workflow_job.status", "max_length": 32}
   ],
   "value": {
@@ -41,6 +45,16 @@
 
 4. 用“发送测试事件”或 Gitea 的 Redeliver 触发一次；在 Event Viewer 确认
    `accepted`，在 Series Explorer 查看 `gitea_job_duration_seconds`。
+
+不要使用 `runner_name` 作为 label：Gitea 可能为每个 Job 临时创建 runner，每次运行
+都会生成新 series，触发基数上限，并让 `increase()` 丢掉一次基线。`runner_class`
+取自 `workflow_job.labels[0]`，是有限集合（如 `ubuntu-latest`、`ephemeral`）；
+runner 名仍保留在 Event Viewer 的原始 payload 中。
+
+`event_id.extra` 里的 `action`/`status` 是必须的：同一个 Job 会先发 `queued`、
+再发 `waiting`/`in_progress`、最后发 `completed`；如果只使用
+`workflow_job.id`，第二次状态会因为“同键不同 payload”收到
+`409 idempotency_conflict`。现在每个状态有独立事件键，同一状态的重试仍会去重。
 
 NetworkPolicy 只需要放行 Gitea 命名空间到 ingest 端口 8081；不要把它暴露到
 公网。若 Gitea 无法访问集群 DNS，改用可路由的 Service/LoadBalancer 地址。

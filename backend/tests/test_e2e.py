@@ -1,4 +1,4 @@
-"""End-to-end tests covering the M0 vertical slice."""
+"""End-to-end tests covering the main ingest and query paths."""
 
 from __future__ import annotations
 
@@ -61,6 +61,51 @@ def event(now: int, **overrides):
     }
     payload.update(overrides)
     return payload
+
+
+@pytest.mark.asyncio
+async def test_event_id_state_transitions_are_distinct(admin, ingest):
+    receiver = await make_receiver(admin, slug="transitions")
+    await make_metric(
+        admin,
+        receiver["id"],
+        name="transition_total",
+        type="counter",
+        aggregation="cumulative",
+        mapping={
+            "event_id": {
+                "path": "$.id",
+                "prefix": "job-",
+                "extra": ["$.state"],
+            },
+            "value": {"path": "$.value"},
+        },
+    )
+    token = auth(receiver["token"])
+
+    queued = await ingest.post(
+        "/ingest/transitions",
+        json={"id": "7", "state": "queued", "value": 1},
+        headers=token,
+    )
+    assert queued.status_code == 202, queued.text
+    assert queued.json()["event_key"] == "job-7-queued"
+
+    completed = await ingest.post(
+        "/ingest/transitions",
+        json={"id": "7", "state": "completed", "value": 2},
+        headers=token,
+    )
+    assert completed.status_code == 202, completed.text
+    assert completed.json()["event_key"] == "job-7-completed"
+
+    retry = await ingest.post(
+        "/ingest/transitions",
+        json={"id": "7", "state": "completed", "value": 2},
+        headers=token,
+    )
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["status"] == "duplicate"
 
 
 @pytest.mark.asyncio
@@ -412,3 +457,83 @@ async def test_cardinality_limit_rejects_only_new_series(admin, ingest, hub):
         headers=token,
     )
     assert existing.status_code == 202, existing.text
+
+@pytest.mark.asyncio
+async def test_counter_update_accepts_empty_buckets(admin):
+    receiver = await make_receiver(admin, slug="empty-buckets")
+    metric = await make_metric(
+        admin,
+        receiver["id"],
+        name="events_total",
+        type="counter",
+        aggregation="cumulative",
+        mapping={
+            "event_id": {"path": "$.id"},
+            "timestamp": {"path": "$.ts", "format": "unix_millis"},
+            "labels": [{"name": "job", "path": "$.job"}],
+            "value": {"constant": 1},
+        },
+    )
+
+    response = await admin.patch(
+        f"/api/v1/metrics/{metric['id']}",
+        json={"buckets": []},
+        headers=ADMIN,
+    )
+    assert response.status_code == 200, response.text
+
+    rejected = await admin.patch(
+        f"/api/v1/metrics/{metric['id']}",
+        json={"buckets": [1.0, 2.0]},
+        headers=ADMIN,
+    )
+    assert rejected.status_code == 422, rejected.text
+
+
+@pytest.mark.asyncio
+async def test_receiver_exposes_cluster_ingest_url(admin, hub):
+    hub.settings.service_name = "metrics-hub"
+    hub.settings.namespace = "monitoring"
+    hub.settings.ingest_port = 8081
+    receiver = await make_receiver(admin, slug="cluster-url")
+    assert (
+        receiver["ingest_absolute_url"]
+        == "http://metrics-hub.monitoring.svc.cluster.local:8081/ingest/cluster-url"
+    )
+
+
+@pytest.mark.asyncio
+async def test_mapping_change_clears_old_series(admin, ingest, metrics):
+    receiver = await make_receiver(admin, slug="clear-series")
+    created = await make_metric(admin, receiver["id"], name="clear_series_seconds")
+    token = auth(receiver["token"])
+    now = int(time.time() * 1000)
+
+    pushed = await ingest.post(
+        "/ingest/clear-series",
+        json=event(now, id="clear-1", duration=1.0),
+        headers=token,
+    )
+    assert pushed.status_code == 202, pushed.text
+    before = (await metrics.get("/metrics")).text
+    assert "clear_series_seconds{" in before
+
+    patched = await admin.patch(
+        f"/api/v1/metrics/{created['id']}",
+        json={
+            "mapping": {
+                "event_id": {"path": "$.id", "prefix": "evt-"},
+                "timestamp": {"path": "$.ts", "format": "unix_millis"},
+                "labels": [{"name": "job", "path": "$.job"}],
+                "value": {"path": "$.duration"},
+            }
+        },
+        headers=ADMIN,
+    )
+    assert patched.status_code == 200, patched.text
+
+    after = (await metrics.get("/metrics")).text
+    assert "clear_series_seconds{" not in after
+    queried = await admin.get("/api/v1/query?metric=clear_series_seconds", headers=ADMIN)
+    assert queried.status_code == 200
+    assert queried.json()["series"] == []

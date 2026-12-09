@@ -486,6 +486,7 @@ Input (simplified Gitea `workflow_job`):
     "name": "build",
     "status": "success",
     "runner_name": "runner-01",
+    "labels": ["ubuntu-latest"],
     "started_at": "2026-12-08T01:00:00Z",
     "completed_at": "2026-12-08T01:02:06Z"
   },
@@ -497,12 +498,16 @@ Mapping:
 
 ```json
 {
-  "event_id": {"path": "$.workflow_job.id", "prefix": "gitea-job-"},
+  "event_id": {
+    "path": "$.workflow_job.id",
+    "prefix": "gitea-job-",
+    "extra": ["$.action", "$.workflow_job.status"]
+  },
   "timestamp": {"path": "$.workflow_job.completed_at", "format": "iso8601"},
   "labels": [
     {"name": "repository", "path": "$.repository.full_name", "max_length": 64},
     {"name": "workflow", "path": "$.workflow_job.name", "max_length": 64},
-    {"name": "runner", "path": "$.workflow_job.runner_name", "default": "unknown", "max_length": 64},
+    {"name": "runner_class", "path": "$.workflow_job.labels[0]", "default": "unknown", "max_length": 32},
     {"name": "status", "path": "$.workflow_job.status", "max_length": 32}
   ],
   "value": {
@@ -519,17 +524,31 @@ Mapping:
 Output:
 
 ```prometheus
-gitea_job_duration_seconds_bucket{repository="flint/myproject",workflow="build",runner="runner-01",status="success",le="120"} 1
-gitea_job_duration_seconds_bucket{repository="flint/myproject",workflow="build",runner="runner-01",status="success",le="+Inf"} 1
-gitea_job_duration_seconds_sum{repository="flint/myproject",workflow="build",runner="runner-01",status="success"} 126
-gitea_job_duration_seconds_count{repository="flint/myproject",workflow="build",runner="runner-01",status="success"} 1
+gitea_job_duration_seconds_bucket{repository="flint/myproject",workflow="build",runner_class="ubuntu-latest",status="success",le="120"} 1
+gitea_job_duration_seconds_bucket{repository="flint/myproject",workflow="build",runner_class="ubuntu-latest",status="success",le="+Inf"} 1
+gitea_job_duration_seconds_sum{repository="flint/myproject",workflow="build",runner_class="ubuntu-latest",status="success"} 126
+gitea_job_duration_seconds_count{repository="flint/myproject",workflow="build",runner_class="ubuntu-latest",status="success"} 1
 ```
+
+Do not map `runner_name`: Gitea may create a fresh runner per job, so every run produces
+a new series, hits the cardinality cap, and loses one `increase()` baseline per new
+series. Keep the runner name in the event payload for troubleshooting; if a runner
+dimension is required, use a separate low-cardinality gauge such as `gitea_runner_busy`
+keyed by a stable registered runner or runner pool.
+
+`event_id` must distinguish job state transitions. Gitea sends the same job as
+`queued`, `waiting`, `in_progress`, and `completed`; using only
+`workflow_job.id` makes later states look like "same key, different payload" and
+returns `409 idempotency_conflict`. Adding `action` and `status` through `extra`
+gives each state its own key (for example
+`gitea-job-12345-in_progress-in_progress`), while retries of one state still
+deduplicate.
 
 ## 6.2 Mapping Structure
 
 | Field | Required | Description |
 |---|---|---|
-| `event_id` | No | Event key source; `path` plus optional `prefix`. Falls back to the payload hash |
+| `event_id` | No | Event key source; `path` plus optional `prefix`/`extra`/`delimiter`. Falls back to the payload hash |
 | `timestamp` | No | Event time; `format` is `iso8601`, `unix_seconds`, or `unix_millis`. Defaults to receive time |
 | `each` | No | Array fan-out path, e.g. `$.commits[*]` |
 | `labels` | Yes | At most 16 labels |
@@ -667,11 +686,18 @@ Rules:
 
 When a cardinality limit is hit, **existing series keep updating** and only new series are rejected, so one bad label value cannot take down a metric.
 
+Use only **bounded, enumerable** dimensions as labels; never put a value that changes per event into a label:
+
+- Do not use: `runner_name`, `runner_id`, `job_id`, `run_id`, commit SHA, timestamps, Pod names.
+- Prefer: `repository`, `workflow`, `status`, `runner_class` (for example `ubuntu-latest`, `self-hosted`, `ephemeral`). `runner_class` comes from `workflow_job.labels[0]` with `default: "unknown"`.
+- Every new label combination creates a new counter/histogram series. Its first sample is the `increase()` baseline, so one increment is lost per new combination; unstable labels lose it constantly.
+- Keep per-run runner names and job IDs in the event payload for troubleshooting. If a runner dimension is required, use a separate low-cardinality gauge keyed by a stable registered runner or runner pool, not the job-duration histogram.
+
 ## 7.5 Histogram Buckets
 
 - Bucket bounds are user-configured or default to `[0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300]`.
 - Bounds must be strictly increasing and positive, at most 30.
-- Changing bounds changes the series layout: state from the old `version` is discarded and rebuilt, and `_created` restarts, preventing a mixed distribution.
+- Changing bounds clears the metric's old series and observations, and `_created` restarts, preventing a mixed distribution.
 - Recovery must preserve `bucket_counts`, `sum`, and `count`, see §11.1.
 
 ---
@@ -760,9 +786,11 @@ Alerts should use this to detect stale values rather than relying on Prometheus 
 
 Every pushed event needs a stable key:
 
-- When `event_id` is configured, the key is `prefix + value`.
+- When `event_id` is configured, the key is `prefix` plus the `path` and `extra`
+  values joined by `delimiter`; if any part is missing, fall back to the payload hash.
 - Otherwise it is the SHA-256 of the canonicalized payload (stable regardless of field order).
-- The key is unique within a receiver.
+- The key is unique within a receiver. If one object emits multiple state updates, the
+  state field must be included in `extra`; otherwise later states hit an idempotency conflict.
 
 Pull produces no event key and is not deduplicated. Probe produces no events.
 
@@ -1121,13 +1149,13 @@ These are exposed on 9090 with protected prefixes.
 
 ## 12.3 Metric Builder
 
-M0 implements:
+Current v0.1.0 implements:
 
 - Name, help, type, aggregation (gauge: instant/windowed; counter/histogram: cumulative), window, buckets.
 - Mapping JSON editor: `event_id`, `timestamp`, `each`, `labels[]`, `value`, `transform`, `value_map`.
 - Sample-payload preview: label sets, observation values, Prometheus output, without writing.
 
-Later milestones add: form and JSON modes, candidate-path extraction, and a visual label editor.
+Form and JSON modes are implemented; candidate-path extraction and a visual label editor are still pending.
 
 ## 12.4 Series Explorer
 
@@ -1202,7 +1230,7 @@ Content-Type: application/json
 Response:
 
 ```json
-{"status":"accepted","event_key":"gitea-job-12345","observations":2,"duplicate":false}
+{"status":"accepted","event_key":"gitea-job-12345-completed-success","observations":2,"duplicate":false}
 ```
 
 ## 13.3 Metrics Endpoint (9090)
@@ -1269,7 +1297,7 @@ Note the actual port-forward path: the kubelet opens the connection, so the Pod 
 - `/ingest`: Bearer token with constant-time comparison; per-receiver rate limit (default 60/min, burst 120).
 - Body limit 1 MiB; JSON depth 32; array length limit 1000.
 - Reject non-JSON content types.
-- Management API: no application auth; relies on network isolation and RBAC.
+- Management API: no application auth by default; `MH_ADMIN_TOKEN` enables Bearer auth. Network isolation and RBAC remain the primary boundary.
 - All listeners bind `0.0.0.0`; isolation is enforced by NetworkPolicy. No Unix socket or sidecar.
 
 ## 14.4 Outbound (pull / probe)
@@ -1562,7 +1590,7 @@ v1 must therefore reserve:
 | Database | SQLite (WAL) |
 | Deployment | Kubernetes / Helm, single replica, Recreate |
 | Management access | `kubectl port-forward` |
-| Management auth | No application login; boundary is RBAC + NetworkPolicy |
+| Management auth | No application login by default; optional `MH_ADMIN_TOKEN` Bearer; boundary is RBAC + NetworkPolicy |
 | Source types | push / pull / probe |
 | Ingestion | `POST /ingest/{slug}` with Bearer token |
 | Token rotation | Incident response only; no scheduled rotation; 24h grace by default |

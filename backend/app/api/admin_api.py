@@ -69,6 +69,11 @@ def receiver_json(request: Request, row: Receiver) -> dict[str, Any]:
         "created_at": row.created_at,
         "updated_at": row.updated_at,
         "ingest_url": f"/ingest/{row.slug}",
+        "ingest_absolute_url": (
+            f"{state.settings.ingest_base_url}/ingest/{row.slug}"
+            if state.settings.ingest_base_url
+            else None
+        ),
     }
 
 

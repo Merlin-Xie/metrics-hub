@@ -483,6 +483,7 @@ pull 与 probe 让平台主动访问用户填写的 URL，这是设计内的能�
     "name": "build",
     "status": "success",
     "runner_name": "runner-01",
+    "labels": ["ubuntu-latest"],
     "started_at": "2026-12-08T01:00:00Z",
     "completed_at": "2026-12-08T01:02:06Z"
   },
@@ -494,12 +495,16 @@ pull 与 probe 让平台主动访问用户填写的 URL，这是设计内的能�
 
 ```json
 {
-  "event_id": {"path": "$.workflow_job.id", "prefix": "gitea-job-"},
+  "event_id": {
+    "path": "$.workflow_job.id",
+    "prefix": "gitea-job-",
+    "extra": ["$.action", "$.workflow_job.status"]
+  },
   "timestamp": {"path": "$.workflow_job.completed_at", "format": "iso8601"},
   "labels": [
     {"name": "repository", "path": "$.repository.full_name", "max_length": 64},
     {"name": "workflow", "path": "$.workflow_job.name", "max_length": 64},
-    {"name": "runner", "path": "$.workflow_job.runner_name", "default": "unknown", "max_length": 64},
+    {"name": "runner_class", "path": "$.workflow_job.labels[0]", "default": "unknown", "max_length": 32},
     {"name": "status", "path": "$.workflow_job.status", "max_length": 32}
   ],
   "value": {
@@ -516,17 +521,29 @@ pull 与 probe 让平台主动访问用户填写的 URL，这是设计内的能�
 输出：
 
 ```prometheus
-gitea_job_duration_seconds_bucket{repository="flint/myproject",workflow="build",runner="runner-01",status="success",le="120"} 1
-gitea_job_duration_seconds_bucket{repository="flint/myproject",workflow="build",runner="runner-01",status="success",le="+Inf"} 1
-gitea_job_duration_seconds_sum{repository="flint/myproject",workflow="build",runner="runner-01",status="success"} 126
-gitea_job_duration_seconds_count{repository="flint/myproject",workflow="build",runner="runner-01",status="success"} 1
+gitea_job_duration_seconds_bucket{repository="flint/myproject",workflow="build",runner_class="ubuntu-latest",status="success",le="120"} 1
+gitea_job_duration_seconds_bucket{repository="flint/myproject",workflow="build",runner_class="ubuntu-latest",status="success",le="+Inf"} 1
+gitea_job_duration_seconds_sum{repository="flint/myproject",workflow="build",runner_class="ubuntu-latest",status="success"} 126
+gitea_job_duration_seconds_count{repository="flint/myproject",workflow="build",runner_class="ubuntu-latest",status="success"} 1
 ```
+
+不要映射 `runner_name`：它可能是每个 Job 临时创建的名字，会为每次运行生成一条新
+series，既触发基数上限，又让 `increase()` 每次丢一个基线。`runner_name` 仍保留在
+Event Viewer 的 payload 中；需要 runner 维度时，用独立的 `gitea_runner_busy` 这类
+低基数 gauge，并按稳定的注册 runner / runner pool 聚合。
+
+`event_id` 必须区分 Job 的状态变化。Gitea 会为同一个 Job 依次发送 `queued`、
+`waiting`、`in_progress`、`completed` 等 webhook；只用 `workflow_job.id` 会让
+后续状态被视为“同键不同 payload”，返回
+`409 idempotency_conflict`。用 `extra` 追加 `action` 与 `status` 后，每个状态
+得到独立事件键（如 `gitea-job-12345-in_progress-in_progress`），而同一状态的
+重复投递仍按同一键去重。
 
 ## 6.2 映射配置结构
 
 | 字段 | 必填 | 说明 |
 |---|---|---|
-| `event_id` | 否 | 事件键来源；`path` 与 `prefix` 组合，缺省时使用 payload 哈希 |
+| `event_id` | 否 | 事件键来源；`path` + 可选 `prefix`/`extra`/`delimiter` 组合，缺省时使用 payload 哈希 |
 | `timestamp` | 否 | 事件时间；`format` 支持 `iso8601`、`unix_seconds`、`unix_millis`；缺省使用接收时间 |
 | `each` | 否 | 数组扇出路径，如 `$.commits[*]` |
 | `labels` | 是 | 标签数组，最多 16 个 |
@@ -666,11 +683,24 @@ v1 只支持有限的四个算子，不引入通用表达式引擎：
 
 超出基数上限时，**已有系列继续更新**，只拒绝新增系列，避免一个坏标签把整个指标打死。
 
+标签只放**有界、可枚举**的维度，不要把每次事件都变化的唯一值放进去：
+
+- 禁止：`runner_name`、`runner_id`、`job_id`、`run_id`、commit SHA、时间戳、Pod 名。
+- 推荐：`repository`、`workflow`、`status`、`runner_class`（如 `ubuntu-latest`、
+  `self-hosted`、`ephemeral`），其中 `runner_class` 来自
+  `workflow_job.labels[0]`，并用 `default: "unknown"` 兜底。
+- Counter/Histogram 的每个新 label 组合都会产生一条新 series，它的第一条样本
+  是 `increase()` 的基线，因此每出现一个新组合就会少计一次增量；标签越不稳定，
+  丢失越频繁。
+- 单次运行的 runner 名、job id 等排查信息保留在 Event Viewer 的原始 payload 中；
+  如果确实需要 runner 维度，应使用独立的低基数 gauge（如按注册 runner 或
+  runner pool），不要把它加到 job 时长直方图上。
+
 ## 7.5 Histogram 桶
 
 - 桶边界由用户配置或使用默认值：`[0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300]`。
 - 桶必须严格递增、为正数，最多 30 个。
-- 修改桶边界会改变系列结构：旧桶状态按 `version` 判定失效并重建，`_created` 重新计时，避免出现“历史桶数与新桶数混用”的错误分布。
+- 修改桶边界会清空该指标的旧序列与观测记录，`_created` 重新计时，避免出现“历史桶数与新桶数混用”的错误分布。
 - 恢复时需保留 `bucket_counts`、`sum`、`count`，见 §11.1。
 
 ---
@@ -770,9 +800,11 @@ gitea_runner_busy_last_event_timestamp_seconds{runner="runner-01"} 1796550000
 
 每个推送事件需要一个稳定的事件键：
 
-- 若映射配置提供 `event_id`，键为 `prefix + value`。
+- 若映射配置提供 `event_id`，键为 `prefix` + `path` 与 `extra` 各段用 `delimiter`
+  连接后的值；任一段缺失则退回 payload 哈希。
 - 否则使用规范化 payload 的 SHA-256（键稳定、与字段顺序无关）。
-- 事件键在 Receiver 内唯一。
+- 事件键在 Receiver 内唯一。一个对象有多次状态推送时，必须把状态字段加入
+  `extra`；否则后续状态会触发幂等冲突。
 
 pull 不生成事件键，也不参与去重；probe 不产生事件。
 
@@ -1131,14 +1163,14 @@ HTTP 200
 
 ## 12.3 Metric Builder
 
-M0 已实现：
+当前 v0.1.0 已实现：
 
 - 指标名、Help、类型、聚合模式（gauge: instant/windowed；counter/histogram: cumulative）、窗口、桶。
 - Mapping JSON 编辑器：`event_id`、`timestamp`、`each`、`labels[]`、`value`、`transform`、`value_map`。
 - 示例 payload 预览：标签组合、观测值、Prometheus 输出，不写库。
-- 类型、聚合、窗口创建后不可修改；Mapping/桶变更后自动重建序列。
+- 类型、聚合、窗口创建后不可修改；Mapping/桶变更会清空旧序列与观测记录，从新结构重新开始。
 
-后续里程碑补充：表单与 JSON 双模式、从示例 payload 自动提取候选路径、标签映射可视化编辑器。
+已支持表单与 JSON 双模式；从示例 payload 自动提取候选路径、标签映射可视化编辑器仍待补。
 
 ## 12.4 Series Explorer
 
@@ -1213,7 +1245,7 @@ Content-Type: application/json
 响应体：
 
 ```json
-{"status":"accepted","event_key":"gitea-job-12345","observations":2,"duplicate":false}
+{"status":"accepted","event_key":"gitea-job-12345-completed-success","observations":2,"duplicate":false}
 ```
 
 ## 13.3 指标出口（9090）
@@ -1280,7 +1312,7 @@ GET /healthz       存活检查
 - `/ingest`：Bearer Token，常量时间比较；按 Receiver 限流（默认 60 次/分钟，突发 120）。
 - 请求体上限 1 MiB；JSON 深度 32；数组长度上限 1000。
 - 拒绝非 JSON Content-Type。
-- 管理 API：无应用层鉴权，依赖网络隔离与 RBAC。
+- 管理 API：默认无应用层鉴权；设置 `MH_ADMIN_TOKEN` 后要求 Bearer。网络隔离与 RBAC 仍是主要边界。
 - 所有监听绑定 `0.0.0.0`，隔离由 NetworkPolicy 完成；不使用 Unix Socket 与 sidecar。
 
 ## 14.4 出站（pull / probe）
@@ -1567,7 +1599,7 @@ Prometheus ──▶ Gateway / Aggregator ──▶ Hub 实例 A（分片 0..N�
 | 数据库 | SQLite（WAL） |
 | 部署 | Kubernetes / Helm，单副本，Recreate |
 | 管理入口 | kubectl port-forward |
-| 管理鉴权 | 无应用层登录；边界为 RBAC + NetworkPolicy |
+| 管理鉴权 | 默认无应用层登录；可设 `MH_ADMIN_TOKEN` 启用 Bearer；边界为 RBAC + NetworkPolicy |
 | 数据来源 | push / pull / probe |
 | 数据接收 | `POST /ingest/{slug}` + Bearer Token |
 | Token 轮换 | 仅应急，不设定期轮换；默认宽限 24 小时 |

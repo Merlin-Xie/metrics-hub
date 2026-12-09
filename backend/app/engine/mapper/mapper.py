@@ -1,4 +1,4 @@
-﻿"""Map a raw JSON event to one or more observations."""
+"""Map a raw JSON event to one or more observations."""
 
 from __future__ import annotations
 
@@ -89,9 +89,13 @@ def map_event(
 
     event_id: str | None = None
     if mapping.event_id_path is not None:
-        raw_id = extract(mapping.event_id_path, payload)
-        if raw_id is not MISSING and raw_id is not None:
-            event_id = f"{mapping.event_id.prefix}{_label_value(raw_id)}"
+        raw_parts = [extract(mapping.event_id_path, payload)]
+        raw_parts.extend(extract(path, payload) for path in mapping.event_id_extra_paths)
+        if all(part is not MISSING and part is not None for part in raw_parts):
+            assert mapping.event_id is not None
+            event_id = mapping.event_id.prefix + mapping.event_id.delimiter.join(
+                _label_value(part) for part in raw_parts
+            )
 
     timestamp_ms: int | None = None
     if mapping.timestamp_path is not None:

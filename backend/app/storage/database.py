@@ -15,7 +15,6 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
-from app.storage.base import Base
 from app.storage.migrate import run_migrations
 
 logger = logging.getLogger(__name__)
@@ -47,9 +46,6 @@ class Database:
 
         self.engine = engine
         self._session_factory = async_sessionmaker(engine, expire_on_commit=False)
-
-        async with engine.begin() as connection:
-            await connection.run_sync(Base.metadata.create_all)
 
         async with engine.connect() as connection:
             result = await connection.exec_driver_sql("PRAGMA integrity_check")

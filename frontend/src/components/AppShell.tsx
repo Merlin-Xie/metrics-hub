@@ -57,7 +57,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <span className="brand-mark">M</span>
           <span>
             <strong>Metrics Hub</strong>
-            <small>Merlin Platform</small>
+            <small>power by Merlin, Windvane, Flint</small>
           </span>
         </Link>
         <nav>
@@ -80,7 +80,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <span className="dot dot-good" />
           <div>
             <strong>平台运行中</strong>
-            <small>管理面 · 只读边界</small>
+            <small>管理面</small>
           </div>
         </div>
       </aside>

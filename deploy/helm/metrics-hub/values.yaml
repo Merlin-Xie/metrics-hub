@@ -34,7 +34,7 @@ securityContext:
   capabilities:
     drop:
       - ALL
-  readOnlyRootFilesystem: false
+  readOnlyRootFilesystem: true
 
 service:
   type: ClusterIP
@@ -100,6 +100,9 @@ hub:
   adminToken: ""
   # Use an existing Secret instead of adminToken. Key: admin-token.
   existingAdminSecret: ""
+  # Optional absolute ingest base URL shown in the UI. Empty derives
+  # http://<service>.<namespace>.svc.cluster.local:<ingestPort>.
+  ingestAdvertiseUrl: ""
   extraEnv: []
 
 retention:

@@ -67,6 +67,7 @@ export interface Receiver {
   created_at: number;
   updated_at: number;
   ingest_url: string;
+  ingest_absolute_url: string | null;
   token?: string;
   grace_seconds?: number;
 }

@@ -57,7 +57,7 @@ function Detail() {
 
   const ingestUrl = useMemo(() => {
     if (!receiver) return "";
-    return `${window.location.origin}${receiver.ingest_url}`;
+    return receiver.ingest_absolute_url ?? `${window.location.origin}${receiver.ingest_url}`;
   }, [receiver]);
 
   async function save() {

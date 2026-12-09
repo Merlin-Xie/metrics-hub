@@ -9,10 +9,10 @@ keywords:
   - metrics
   - gitea
   - ci
-home: https://github.com/merlin/metrics-open-platform
+home: https://git.server.merlin.xin/Flint/metrics-open-platform
 sources:
-  - https://github.com/merlin/metrics-open-platform
+  - https://git.server.merlin.xin/Flint/metrics-open-platform
 maintainers:
-  - name: Merlin Platform
+  - name: Merlin, Windvane, Flint
 annotations:
   category: Monitoring

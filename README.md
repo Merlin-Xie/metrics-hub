@@ -114,6 +114,27 @@ serviceMonitor:
 如果集群没有 Prometheus Operator/ServiceMonitor CRD，把
 `serviceMonitor.enabled` 设为 `false`，按第 2 节的静态配置处理。
 
+serviceMonitor的labels获取：
+
+```
+# 找到集群里的 Prometheus CR
+kubectl get prometheus -A
+
+# 看这个 Prometheus 实际生效的 selector
+kubectl -n {namespace} get prometheus {prometheus-CR-name} -o jsonpath='{.spec.serviceMonitorSelector}{"\n"}{.spec.serviceMonitorNamespaceSelector}{"\n"}'
+
+# 或者直接打开
+kubectl -n {namespace} get prometheus {prometheus-CR-name} -o yaml
+
+# 重点看
+spec:
+  serviceMonitorSelector:
+    matchLabels:
+      release: monitoring
+  serviceMonitorNamespaceSelector: {}
+
+```
+
 ### 1.3 构建并推送镜像
 
 在仓库根目录：
@@ -322,7 +343,11 @@ curl -sS -X POST http://127.0.0.1:8080/api/v1/receivers \
   "aggregation": "cumulative",
   "buckets": [30, 60, 120, 300, 600, 1800],
   "mapping": {
-    "event_id": {"path": "$.workflow_job.id", "prefix": "gitea-job-"},
+    "event_id": {
+      "path": "$.workflow_job.id",
+      "prefix": "gitea-job-",
+      "extra": ["$.action", "$.workflow_job.status"]
+    },
     "timestamp": {"path": "$.workflow_job.completed_at", "format": "iso8601"},
     "labels": [
       {"name": "repository", "path": "$.repository.full_name", "max_length": 64},
@@ -343,12 +368,20 @@ curl -sS -X POST http://127.0.0.1:8080/api/v1/receivers \
 
 关键点：
 
-- `event_id` 用于幂等：同一 `workflow_job.id` 7 天内重复投递只接收一次；
+- `event_id` 用于幂等，但必须区分状态变化：同一个 Job 会依次收到 `queued`、
+  `waiting`、`in_progress`、`completed`，只用 `workflow_job.id` 会让后一次状态
+  被当成“同键不同 payload”拒绝并返回 `409 idempotency_conflict`。用 `extra`
+  追加 `action` 和 `status` 后，键类似
+  `gitea-job-12345-in_progress-in_progress`：同一状态的重试仍然去重，不同状态
+  正常接收；
 - `timestamp_diff` 用完成时间减开始时间，单位秒；
 - 指标类型/聚合/窗口创建后不可修改，需要新建指标；
 - `counter` 名称必须以 `_total` 结尾；`histogram` 不能以
   `_bucket/_sum/_count/_created` 结尾；
-- 标签最多 16 个，值最长 128，单指标系列上限默认 5000。
+- 标签最多 16 个，值最长 128，单指标系列上限默认 5000；
+- 不要把 `runner_name`、`job_id`、commit SHA 等每次变化的值放进 label。需要 runner
+  维度时用有界的 `runner_class`（如 `workflow_job.labels[0]`，默认 `unknown`）；
+  每个新 label 组合都会新建 series，并丢掉一次 `increase()` 基线。
 
 保存前用 **预览** 验证 Mapping。预览只执行映射，不写数据库；右侧会显示
 `event_id`、观测值和 Prometheus 文本。示例 payload 可以先用：
@@ -580,6 +613,7 @@ cd frontend && npm install && npm run build   # 产物在 frontend/out
 |---|---|
 | [`docs/merlin-metrics-hub-CN.md`](docs/merlin-metrics-hub-CN.md) | 中文架构、数据模型、API、安全与路线图 |
 | [`docs/merlin-metrics-hub-EN.md`](docs/merlin-metrics-hub-EN.md) | English architecture and design |
+| [`docs/structure.md`](docs/structure.md) | 实际仓库结构、模块边界与测试布局 |
 | [`deploy/README.md`](deploy/README.md) | 镜像、Helm、备份恢复、升级 |
 | [`deploy/examples/prometheus-scrape.md`](deploy/examples/prometheus-scrape.md) | Prometheus 手动抓取详细指南 |
 | [`deploy/examples/README.md`](deploy/examples/README.md) | Gitea、pull、probe、Grafana 示例 |
@@ -591,7 +625,7 @@ cd frontend && npm install && npm run build   # 产物在 frontend/out
 - 管理面默认无应用层登录；建议只在内网开放，并用 NetworkPolicy 限制来源。
 - 单副本、`Recreate` + RWO 卷；不支持多副本热切换。
 - pull/probe 只访问集群内免鉴权 HTTP 端点，受 SSRF 策略约束。
-- RKE2 实机验收、Docker 镜像构建、真实 Gitea 投递仍需在对应环境补做。
+- RKE2 实机验收和真实 Gitea → 集群内 Hub 的端到端投递仍需在对应环境补做；本地 Docker 镜像与容器已实测。
 
 ## 许可证
 
